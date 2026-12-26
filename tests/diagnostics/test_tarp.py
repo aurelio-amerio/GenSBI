@@ -1,5 +1,6 @@
 # %%
 import os
+import warnings
 
 os.environ["JAX_PLATFORMS"] = "cpu"
 
@@ -9,7 +10,13 @@ import numpy as np
 import matplotlib.pyplot as plt
 import pytest
 
-from gensbi.diagnostics.tarp import check_tarp, run_tarp, plot_tarp, TARPResult
+from gensbi.diagnostics.tarp import (
+    TARPResult,
+    check_tarp,
+    get_tarp_references,
+    plot_tarp,
+    run_tarp,
+)
 from gensbi.diagnostics.metrics import l1
 
 
@@ -267,3 +274,87 @@ def test_confidence_panel_is_dashed_beyond_the_posterior_sample_resolution():
     assert segments["-"][0].max() <= z_resolved
     assert segments["--"][0].min() >= z_resolved - 0.1  # dashed part continues the solid one
     assert segments["--"][0].max() > 3.0
+
+
+def _with_constant(thetas, samples, scatter, rng):
+    """Append a parameter fixed at 3 in the truths, ``scatter`` wide in the samples."""
+    const = np.full((thetas.shape[0], 1), 3.0, np.float32)
+    extra = 3.0 + scatter * rng.normal(size=samples.shape[:2] + (1,)).astype(np.float32)
+    return np.concatenate([thetas, const], -1), np.concatenate([samples, extra], -1)
+
+
+@pytest.mark.parametrize("z_score_theta", [True, False])
+@pytest.mark.parametrize("scatter", [0.1, 0.0])
+@pytest.mark.parametrize("scale", [1.0, 0.7])
+def test_tarp_ignores_a_constant_parameter(z_score_theta, scatter, scale):
+    rng = np.random.default_rng(1)
+    thetas, samples = _conjugate_gaussian_toy(scale=scale)
+    thetas_c, samples_c = _with_constant(thetas, samples, scatter, rng)
+    refs = rng.normal(size=thetas.shape).astype(np.float32)
+    refs_c = np.concatenate(
+        [refs, rng.normal(size=(len(refs), 1)).astype(np.float32)], -1
+    )
+    expected = run_tarp(thetas, samples, references=refs, z_score_theta=z_score_theta)
+    with pytest.warns(UserWarning, match="constant"):
+        got = run_tarp(
+            thetas_c, samples_c, references=refs_c, z_score_theta=z_score_theta
+        )
+    np.testing.assert_allclose(
+        got.coverage_values, expected.coverage_values, atol=1e-6
+    )
+
+
+def test_tarp_verdict_survives_a_constant_parameter_with_default_references():
+    rng = np.random.default_rng(1)
+    with pytest.warns(UserWarning, match="constant"):
+        _, p_ok = check_tarp(
+            run_tarp(*_with_constant(*_conjugate_gaussian_toy(1.0), 0.1, rng))
+        )
+        _, p_bad = check_tarp(
+            run_tarp(*_with_constant(*_conjugate_gaussian_toy(0.7), 0.1, rng))
+        )
+    assert p_ok > 1e-2 and p_bad < 1e-3
+
+
+def test_tarp_raises_when_every_parameter_is_constant():
+    thetas = np.ones((50, 2), np.float32)
+    samples = np.random.default_rng(0).normal(size=(20, 50, 2)).astype(np.float32)
+    with pytest.raises(ValueError, match="constant"):
+        run_tarp(thetas, samples)
+
+
+def test_tarp_warns_when_truths_are_narrower_than_the_posterior():
+    thetas, samples = _conjugate_gaussian_toy(scale=1.0)
+    thetas = thetas.copy()
+    thetas[:, 1] *= 1e-3  # varies, but far less than the posterior width
+    with pytest.warns(UserWarning, match="prior") as record:
+        result = run_tarp(thetas, samples)
+    assert not any("constant" in str(w.message) for w in record)
+    assert np.isfinite(np.asarray(result.ecp)).all()
+
+
+def test_tarp_is_silent_on_a_test_set_drawn_from_the_prior():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        run_tarp(*_conjugate_gaussian_toy(scale=1.0))
+
+
+def test_tarp_bootstrap_with_a_constant_parameter():
+    rng = np.random.default_rng(1)
+    thetas, samples = _with_constant(*_conjugate_gaussian_toy(1.0), 0.1, rng)
+    with pytest.warns(UserWarning, match="constant"):
+        result = run_tarp(
+            thetas, samples, bootstrap=True, num_bootstrap=4, num_bins=10
+        )
+    assert result.ecp.shape == (4, 11) and np.isfinite(np.asarray(result.ecp)).all()
+
+
+def test_tarp_references_come_from_the_joint_box():
+    key = jax.random.PRNGKey(0)
+    thetas = np.zeros((200, 1), np.float32)
+    thetas[0] = 1.0  # truths in [0, 1]
+    samples = np.linspace(-5, 5, 400, dtype=np.float32).reshape(2, 200, 1)
+    old = np.asarray(get_tarp_references(key, thetas))
+    new = np.asarray(get_tarp_references(key, thetas, samples))
+    assert old.min() >= 0 and old.max() <= 1
+    assert new.min() >= -5 and new.max() <= 5 and (new.min() < 0 or new.max() > 1)
