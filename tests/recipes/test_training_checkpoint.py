@@ -19,6 +19,9 @@ from gensbi.recipes.training_checkpoint import (
     TRAINING_DIR,
     TrainState,
     batch_fingerprint,
+    decode_loader_state,
+    encode_loader_state,
+    fingerprints_match,
     latest_training_step,
     open_training_manager,
     read_training_checkpoint,
@@ -264,3 +267,24 @@ def test_batch_fingerprint():
     assert batch_fingerprint((batch[0] + 1, batch[1], "name")) != fingerprint
     half = jnp.full((3,), 0.5, jnp.bfloat16)
     assert batch_fingerprint(half) == [[[3], 1.5]]
+
+
+def test_fingerprints_match():
+    reference = [[[2, 3], 15.0], [[4], float("nan")]]
+    assert fingerprints_match(reference, reference)
+    assert fingerprints_match(reference, [[[2, 3], 15.0 * (1 + 1e-8)], reference[1]])
+    assert not fingerprints_match(reference, [[[2, 3], 15.001], reference[1]])
+    assert not fingerprints_match(reference, [[[3, 2], 15.0], reference[1]])
+    assert not fingerprints_match(reference, [reference[0], [[4], 1.0]])
+    assert not fingerprints_match(reference, reference[:1])
+
+
+@pytest.mark.parametrize("state", [{"next_index": 5, "parent": {"epoch": 1}}, b"\x00\xff"])
+def test_loader_state_round_trip(state):
+    stored = json.loads(json.dumps(encode_loader_state(state)))
+    assert decode_loader_state(stored) == state
+
+
+def test_loader_state_that_is_not_json_raises():
+    with pytest.raises(TypeError):
+        encode_loader_state({"position": object()})

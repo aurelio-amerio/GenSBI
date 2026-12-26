@@ -35,7 +35,21 @@ import warnings
 import flax.traverse_util as tu
 
 
-from gensbi.recipes.training_checkpoint import TrainState
+from gensbi import __version__
+from gensbi.recipes.training_checkpoint import (
+    COMPARED_KEYS,
+    PROGRESS_VERSION,
+    TRAINING_DIR,
+    TrainState,
+    batch_fingerprint,
+    decode_loader_state,
+    encode_loader_state,
+    fingerprints_match,
+    latest_training_step,
+    open_training_manager,
+    read_training_checkpoint,
+    write_training_checkpoint,
+)
 from gensbi.utils.misc import get_colored_value
 from gensbi.utils.serialization import save_safetensors, load_safetensors
 from gensbi.sharding import (
@@ -118,6 +132,19 @@ def _cast_state_to_target_dtypes(state: nnx.State, target_state: nnx.State) -> n
             new[k] = arr
     nnx.replace_by_pure_dict(state, tu.unflatten_dict(new))
     return state
+
+
+def _uncommitted(leaf):
+    """Copy of an array that is not tied to a device.
+
+    A restored array is committed to one device, and jit rejects it next to
+    arrays placed on a mesh; a newly created one is not.
+    """
+    if jnp.issubdtype(leaf.dtype, jax.dtypes.prng_key):
+        return jax.random.wrap_key_data(
+            _uncommitted(jax.random.key_data(leaf)), impl=jax.random.key_impl(leaf)
+        )
+    return jnp.asarray(jax.device_get(leaf))
 
 
 class ModelEMA(nnx.Optimizer):
@@ -414,6 +441,12 @@ class AbstractPipeline(abc.ABC):
         self.path = None  # to be set in subclass
 
         self.train_state = None  # set by train()
+
+        # Used only with checkpoint_training: the validation batch of the first
+        # call, which later calls reuse, and its fingerprint.
+        self._val_batch = None
+        self._val_fingerprint = None
+        self._warned_loader_state = False
 
     @abc.abstractmethod
     def init_pipeline_from_config(
@@ -1200,8 +1233,325 @@ class AbstractPipeline(abc.ABC):
             state.best_state_ema = _snapshot_state(self.ema_model)
         return state
 
+    def _val_error_ratio(self) -> float:
+        """Validation-loss ratio above which early stopping loses patience."""
+        return self.training_config.get("val_error_ratio", 1.3)
+
+    def _check_resume_arguments(
+        self, checkpoint_training: bool, stop_at: Optional[int], target: int
+    ) -> None:
+        """Check the switch and ``stop_at`` before anything is drawn or written.
+
+        Parameters
+        ----------
+        checkpoint_training : bool
+            Whether the training is saved and resumed.
+        stop_at : int or None
+            Number of weight updates of a planned stop.
+        target : int
+            Number of weight updates at which the training ends.
+
+        Raises
+        ------
+        ValueError
+            If ``stop_at`` is given with the switch off or is outside
+            ``(0, target)``, or if the switch is off and ``checkpoint_dir``
+            holds training checkpoints.
+        """
+        if checkpoint_training:
+            if stop_at is not None and not 0 < stop_at < target:
+                raise ValueError(
+                    f"stop_at={stop_at} must be above 0 and below the length of "
+                    f"the training ({target} weight updates)"
+                )
+            return
+
+        if stop_at is not None:
+            raise ValueError(
+                "stop_at needs checkpoint_training=True: without a training "
+                "checkpoint the run could not be continued"
+            )
+        checkpoint_dir = self.training_config.get("checkpoint_dir")
+        if checkpoint_dir is not None and latest_training_step(checkpoint_dir) is not None:
+            raise ValueError(
+                f"{os.path.join(checkpoint_dir, TRAINING_DIR)} holds training "
+                "checkpoints, but checkpoint_training is off and this run would "
+                "start again from step 0. Set checkpoint_training=True to continue "
+                "that training, or remove the folder or use another checkpoint_dir "
+                "to start a new one."
+            )
+
+    def _get_validation_batch(self, keep: bool):
+        """The fixed batch of the validations, placed on the mesh.
+
+        Parameters
+        ----------
+        keep : bool
+            Draw a batch only the first time and return the same one in later
+            calls, as the stored ``min_val`` refers to it. If False, every call
+            draws a new batch and none is kept.
+
+        Returns
+        -------
+        pytree
+            The validation batch.
+        """
+        if not keep:
+            return self._prepare_batch(next(self.val_dataset_iter), "validation")
+        if self._val_batch is None:
+            batch = next(self.val_dataset_iter)
+            # before the placement, on which the last bits of a sum depend
+            self._val_fingerprint = batch_fingerprint(batch)
+            self._val_batch = self._prepare_batch(batch, "validation")
+        return self._val_batch
+
+    def _get_loader_state(self) -> Optional[dict]:
+        """Position of the training iterator in a JSON-serializable form.
+
+        Returns
+        -------
+        dict or None
+            None if the iterator has no position, or if it cannot be stored;
+            the latter gives a ``UserWarning``, once per pipeline.
+        """
+        loader = self.train_dataset_iter
+        if not (hasattr(loader, "get_state") and hasattr(loader, "set_state")):
+            return None
+        try:
+            return encode_loader_state(loader.get_state())
+        except Exception as exc:  # any iterator, so any error
+            if not self._warned_loader_state:
+                self._warned_loader_state = True
+                warnings.warn(
+                    "the position of the training data iterator cannot be stored "
+                    f"({exc}); a resumed training will take the data from wherever "
+                    "its loader starts",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            return None
+
+    def _set_loader_state(self, encoded: dict) -> None:
+        """Move the training iterator to a stored position, or warn.
+
+        Parameters
+        ----------
+        encoded : dict
+            Result of :meth:`_get_loader_state`.
+        """
+        loader = self.train_dataset_iter
+        if not (hasattr(loader, "get_state") and hasattr(loader, "set_state")):
+            return
+        try:
+            loader.set_state(decode_loader_state(encoded))
+        except Exception as exc:  # any iterator, so any error
+            warnings.warn(
+                "the stored position of the training data iterator could not be "
+                f"set ({exc}); the training continues with the loader as given",
+                UserWarning,
+                stacklevel=2,
+            )
+
+    def _get_progress(self, state: TrainState) -> dict:
+        """Bookkeeping of a training checkpoint, JSON-serializable.
+
+        Parameters
+        ----------
+        state : TrainState
+            State of the training.
+
+        Returns
+        -------
+        dict
+            Everything in ``state`` that is not saved as an ``nnx.State``, and
+            what a later call compares: the training config and the fingerprint
+            of the validation batch.
+        """
+        config = {key: self.training_config.get(key) for key in COMPARED_KEYS}
+        config["val_error_ratio"] = self._val_error_ratio()
+        progress = {
+            "version": PROGRESS_VERSION,
+            "step": state.step,
+            "stopped_early": state.stopped_early,
+            "target": int(state.target),
+            "l_train": float(state.l_train),
+            "min_val": float(state.min_val),
+            "counter": state.counter,
+            "loss_array": [float(loss) for loss in state.loss_array],
+            "val_loss_array": [float(loss) for loss in state.val_loss_array],
+            "rng_val": jax.random.key_data(state.rng_val).tolist(),
+            "val_fingerprint": self._val_fingerprint,
+            # NumPy and JAX scalars are not JSON-serializable
+            "config": {
+                key: value.item() if hasattr(value, "item") else value
+                for key, value in config.items()
+            },
+            "gensbi_version": __version__,
+        }
+        loader_state = self._get_loader_state()
+        if loader_state is not None:
+            progress["loader_state"] = loader_state
+        return progress
+
+    def _train_nodes(self, state: TrainState) -> dict:
+        """The live objects whose whole state a training checkpoint holds."""
+        return {
+            "model": self.model,
+            "ema_model": self.ema_model,
+            "optimizer": state.optimizer,
+            "ema_optimizer": state.ema_optimizer,
+            "rngs": state.rngs,
+        }
+
+    def _save_train_state(
+        self, state: TrainState, manager: ocp.CheckpointManager
+    ) -> None:
+        """Write a training checkpoint at ``state.step``.
+
+        Parameters
+        ----------
+        state : TrainState
+            State of the training, at the end of a weight update.
+        manager : ocp.CheckpointManager
+            Manager from
+            :func:`gensbi.recipes.training_checkpoint.open_training_manager`.
+
+        Raises
+        ------
+        RuntimeError
+            If the smoothed training loss is not finite, in which case nothing
+            is written, or if orbax skipped the save.
+        """
+        if not jnp.isfinite(state.l_train):
+            # two such checkpoints would rotate out both good ones
+            raise RuntimeError(
+                f"the training loss is {float(state.l_train)} at step {state.step}; "
+                "no training checkpoint was written, and the earlier ones are kept "
+                f"in {manager.directory}"
+            )
+        states = {name: nnx.state(node) for name, node in self._train_nodes(state).items()}
+        write_training_checkpoint(manager, state.step, states, self._get_progress(state))
+        tqdm.write(f"saved training checkpoint @ step {state.step}")
+
+    def _load_train_state(self, state: TrainState) -> Optional[list]:
+        """Continue from the newest readable training checkpoint, if there is one.
+
+        The model, the EMA model, the optimizers, ``state.rngs``, the fields of
+        ``state`` and the position of the training iterator are set in place.
+
+        Parameters
+        ----------
+        state : TrainState
+            Newly created state of the training.
+
+        Returns
+        -------
+        list of int or None
+            Newer steps that could not be read, or None if ``checkpoint_dir``
+            holds no training checkpoint and nothing was changed.
+
+        Raises
+        ------
+        ValueError
+            If there are training checkpoints but none can be read.
+
+        Warns
+        -----
+        UserWarning
+            If the validation batch is not the stored one, or if the position of
+            the training iterator cannot be set.
+        """
+        checkpoint_dir = self.training_config["checkpoint_dir"]
+        if latest_training_step(checkpoint_dir) is None:
+            return None
+
+        nodes = self._train_nodes(state)
+        templates = {name: nnx.state(node) for name, node in nodes.items()}
+        _, states, progress, damaged = read_training_checkpoint(
+            checkpoint_dir, templates, log=tqdm.write
+        )
+        for name, node in nodes.items():
+            restored = _cast_state_to_target_dtypes(states[name], templates[name])
+            if name == "rngs":
+                restored = jax.tree.map(_uncommitted, restored)
+            nnx.update(node, restored)
+        self._reshard(
+            self.model, self.ema_model, state.optimizer, state.ema_optimizer
+        )
+
+        state.step = progress["step"]
+        state.stopped_early = progress["stopped_early"]
+        # Arrays of the dtype of the loss, as in the loop: with Python floats the
+        # smoothing would run in double precision and round differently.
+        state.l_train = jnp.asarray(progress["l_train"], jnp.float32)
+        state.min_val = jnp.asarray(progress["min_val"], jnp.float32)
+        state.counter = progress["counter"]
+        state.loss_array = progress["loss_array"]
+        state.val_loss_array = progress["val_loss_array"]
+        state.rng_val = jax.random.wrap_key_data(
+            jnp.asarray(progress["rng_val"], jnp.uint32),
+            impl=jax.random.key_impl(state.rng_val),
+        )
+        if self.training_config["early_stopping"]:
+            state.best_state = _snapshot_state(self.model)
+            state.best_state_ema = _snapshot_state(self.ema_model)
+
+        stored = progress["val_fingerprint"]
+        if (
+            stored is not None
+            and self._val_fingerprint is not None
+            and not fingerprints_match(stored, self._val_fingerprint)
+        ):
+            warnings.warn(
+                "the validation batch differs from the one of the training "
+                "checkpoint; the best validation loss and the early-stopping "
+                "counter refer to the old one",
+                UserWarning,
+                stacklevel=3,
+            )
+        if "loader_state" in progress:
+            self._set_loader_state(progress["loader_state"])
+        return damaged
+
+    def _resume(self, state: TrainState, stop_at: Optional[int]) -> None:
+        """Load the training checkpoint into ``state``, and log where the run starts.
+
+        Parameters
+        ----------
+        state : TrainState
+            Newly created state of the training.
+        stop_at : int or None
+            Number of weight updates of a planned stop.
+
+        Raises
+        ------
+        ValueError
+            If ``stop_at`` is below the step reached.
+        """
+        checkpoint_dir = self.training_config["checkpoint_dir"]
+        if self._load_train_state(state) is None:
+            wip_dir = os.path.join(checkpoint_dir, "wip")
+            if ocp.utils.checkpoint_steps(wip_dir):
+                tqdm.write(
+                    f"the checkpoints in {wip_dir} hold only weights and cannot be "
+                    "continued: training starts at step 0"
+                )
+            return
+        if stop_at is not None and stop_at < state.step:
+            raise ValueError(
+                f"stop_at={stop_at} is below the {state.step} weight updates "
+                f"already done in {checkpoint_dir}"
+            )
+        tqdm.write(f"loaded the training checkpoint @ step {state.step}")
+
     def train(
-        self, rngs: nnx.Rngs, nsteps: Optional[int] = None, save_model=True
+        self,
+        rngs: nnx.Rngs,
+        nsteps: Optional[int] = None,
+        save_model=True,
+        *,
+        checkpoint_training: Optional[bool] = None,
+        stop_at: Optional[int] = None,
     ) -> Tuple[list, list]:
         """
         Run the training loop for the model.
@@ -1216,21 +1566,49 @@ class AbstractPipeline(abc.ABC):
             (default), uses ``training_config["nsteps"]``. The learning rate
             schedule always follows ``training_config["nsteps"]``.
         save_model : bool, optional
-            Whether to save the model after training. Default is True.
+            Whether to save the model after training. Default is True. A planned
+            stop never saves it.
+        checkpoint_training : bool, optional
+            Whether to save everything needed to continue the training under
+            ``<checkpoint_dir>/training``, and to continue from the newest
+            checkpoint there: every ``training_config["checkpoint_every"]``
+            weight updates, at a planned stop and at the end. The random keys of
+            a resumed training are the stored ones, not those of ``rngs``. If
+            None (default), uses ``training_config["checkpoint_training"]``,
+            which is False if absent.
+        stop_at : int, optional
+            Stop after this many weight updates in total, counting those of
+            earlier calls, and leave the pipeline ready for sampling. A later
+            call continues the training. Needs ``checkpoint_training``.
 
         Returns
         -------
         loss_array : list
-            List of training losses.
+            List of training losses, from the start of the training. They are
+            Python floats with ``checkpoint_training``.
         val_loss_array : list
-            List of validation losses.
+            List of validation losses, as ``loss_array``.
 
         Raises
         ------
         ValueError
             If the pipeline was built without data loaders
-            (``train_dataset=None`` or ``val_dataset=None``), or if
-            ``checkpoint_every`` and ``save_every`` are both set and differ.
+            (``train_dataset=None`` or ``val_dataset=None``); if
+            ``checkpoint_every`` and ``save_every`` are both set and differ; if
+            ``stop_at`` is given without ``checkpoint_training``, is not between
+            0 and the number of weight updates, or is below the step reached; if
+            ``checkpoint_training`` is off and ``checkpoint_dir`` holds training
+            checkpoints; or if none of the training checkpoints can be read.
+        RuntimeError
+            If the training loss is not finite when a training checkpoint is
+            due, or if orbax skipped the checkpoint.
+
+        Warns
+        -----
+        UserWarning
+            With ``checkpoint_training``, if the validation batch is not the one
+            of the checkpoint, or if the position of the training iterator
+            cannot be stored or set.
         """
         if self.train_dataset_iter is None or self.val_dataset_iter is None:
             raise ValueError(
@@ -1242,6 +1620,11 @@ class AbstractPipeline(abc.ABC):
 
         if nsteps is None:
             nsteps = self.training_config["nsteps"]
+        if checkpoint_training is None:
+            checkpoint_training = self.training_config.get("checkpoint_training", False)
+        self._check_resume_arguments(checkpoint_training, stop_at, nsteps)
+
+        self.train_state = None  # free the previous one before allocating
         state = self._init_train_state(rngs, nsteps)
         self.train_state = state
 
@@ -1250,13 +1633,15 @@ class AbstractPipeline(abc.ABC):
         train_step = self.get_train_step_fn(loss_fn)
         val_step = self.get_val_step_fn(loss_fn)
 
-        batch_val = self._prepare_batch(next(self.val_dataset_iter), "validation")
+        batch_val = self._get_validation_batch(keep=checkpoint_training)
+        if checkpoint_training:
+            self._resume(state, stop_at)
         if state.min_val is None:
             # Same mesh context as the loop below, so val_step compiles once.
             with mesh_context(self.mesh):
                 state.min_val = val_step(self.model, batch_val, state.rng_val)
 
-        val_error_ratio = self.training_config.get("val_error_ratio", 1.3)
+        val_error_ratio = self._val_error_ratio()
         cmax = 10
 
         self.model.train()
@@ -1280,7 +1665,7 @@ class AbstractPipeline(abc.ABC):
         # intermediates away automatically.
         intermediate_manager = None
         intermediate_manager_ema = None
-        if checkpoint_every:
+        if checkpoint_every and not checkpoint_training:
             wip_dir = os.path.join(self.training_config["checkpoint_dir"], "wip")
             wip_dir_ema = os.path.join(self.training_config["checkpoint_dir"], "wip_ema")
 
@@ -1326,8 +1711,23 @@ class AbstractPipeline(abc.ABC):
                 ),
             )
 
+        start = state.step
+        end = state.target if stop_at is None else stop_at
+        if state.finished:
+            end = start  # nothing left to train
+
+        training_manager = None
+        if checkpoint_training and start < end:
+            training_manager = open_training_manager(
+                self.training_config["checkpoint_dir"]
+            )
+
         multistep = self.training_config["multistep"]
-        pbar = tqdm(range(state.target * multistep))  # counts mini-batches
+        pbar = tqdm(  # counts mini-batches
+            range(start * multistep, end * multistep),
+            initial=start * multistep,
+            total=end * multistep,
+        )
         ratio = 0  # initialize ratio
         l_val = state.min_val  # initialize l_val
 
@@ -1372,10 +1772,15 @@ class AbstractPipeline(abc.ABC):
                             val_error_ratio, state.loss_array,
                             state.val_loss_array, state.l_train,
                         )
+                        if checkpoint_training:
+                            # as they are stored, so that the history of a
+                            # resumed training has a single type
+                            state.loss_array[-1] = float(state.loss_array[-1])
+                            state.val_loss_array[-1] = float(state.val_loss_array[-1])
 
                     if (
                         end_of_group
-                        and checkpoint_every
+                        and intermediate_manager is not None
                         and u > 0
                         and u % checkpoint_every == 0
                     ):
@@ -1398,6 +1803,15 @@ class AbstractPipeline(abc.ABC):
                             state.best_state, state.best_state_ema
                         )
                         state.stopped_early = True
+
+                    if training_manager is not None and end_of_group and (
+                        state.stopped_early
+                        or state.step == end
+                        or (checkpoint_every and state.step % checkpoint_every == 0)
+                    ):
+                        self._save_train_state(state, training_manager)
+
+                    if state.stopped_early:
                         break
         finally:
             # Runs on normal completion, early-stopping break, and any
@@ -1406,11 +1820,15 @@ class AbstractPipeline(abc.ABC):
             if intermediate_manager is not None:
                 intermediate_manager.close()
                 intermediate_manager_ema.close()
+            if training_manager is not None:
+                training_manager.close()
 
         self.model.eval()
         self.ema_model.eval()
 
-        if save_model:
+        # Not at a planned stop: orbax never overwrites a step, so this would
+        # block the save at the end of the training.
+        if save_model and state.finished:
             self.save_model(experiment_id)
 
         self._wrap_model()

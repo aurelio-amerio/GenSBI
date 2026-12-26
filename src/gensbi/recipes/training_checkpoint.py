@@ -11,7 +11,9 @@ This module knows orbax and the folder layout, but nothing about a specific
 pipeline.
 """
 
+import base64
 import dataclasses
+import json
 import os
 from typing import Any, Callable, Optional
 
@@ -321,3 +323,69 @@ def batch_fingerprint(batch) -> list:
         for leaf in jax.tree_util.tree_leaves(batch)
         if hasattr(leaf, "dtype") and jnp.issubdtype(leaf.dtype, jnp.number)
     ]
+
+
+def fingerprints_match(first: list, second: list) -> bool:
+    """
+    Whether two results of :func:`batch_fingerprint` describe the same batch.
+
+    Parameters
+    ----------
+    first, second : list
+        The fingerprints to compare.
+
+    Returns
+    -------
+    bool
+        True if the shapes are equal and the sums agree to a relative 1e-6; two
+        NaN sums count as equal.
+    """
+    return len(first) == len(second) and all(
+        list(shape) == list(other_shape)
+        and bool(np.isclose(total, other_total, rtol=1e-6, atol=0.0, equal_nan=True))
+        for (shape, total), (other_shape, other_total) in zip(first, second)
+    )
+
+
+def encode_loader_state(state) -> dict:
+    """
+    JSON-serializable form of the position of a data iterator.
+
+    Parameters
+    ----------
+    state : bytes or JSON-serializable object
+        What the iterator's ``get_state`` returned.
+
+    Returns
+    -------
+    dict
+        Input of :func:`decode_loader_state`.
+
+    Raises
+    ------
+    TypeError, ValueError
+        If ``state`` is neither bytes nor JSON-serializable.
+    """
+    if isinstance(state, bytes):
+        return {"base64": base64.b64encode(state).decode("ascii")}
+    # the round trip also detaches the result from the live iterator
+    return {"json": json.loads(json.dumps(state))}
+
+
+def decode_loader_state(encoded: dict):
+    """
+    Undo :func:`encode_loader_state`.
+
+    Parameters
+    ----------
+    encoded : dict
+        Result of :func:`encode_loader_state`.
+
+    Returns
+    -------
+    bytes or object
+        The state to give to the iterator's ``set_state``.
+    """
+    if "base64" in encoded:
+        return base64.b64decode(encoded["base64"])
+    return encoded["json"]
