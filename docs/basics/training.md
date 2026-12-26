@@ -211,7 +211,7 @@ These are the standard hyperparameters available in `AbstractPipeline`:
 | `early_stopping` | `True`          | Whether to enable early stopping.                            |
 | `val_error_ratio` | `1.3`          | Threshold ratio of validation loss to best validation loss for incrementing the early-stopping counter. |
 | `experiment_id` | `1`             | Integer label of the training. Each one has its own final model, training checkpoints and intermediate weights in `checkpoint_dir`. |
-| `checkpoint_dir` | `./checkpoints` | Directory to save model states. Created when something is first saved, or when training starts if `checkpoint_every` or `checkpoint_training` is set. |
+| `checkpoint_dir` | `./checkpoints` | Directory to save model states. Created when something is first saved, or when training starts if `checkpoint_every` or `checkpoint_training` is set. `checkpoint_training` needs a folder on a file system, not a URL such as `gs://...`. |
 
 These are the defaults of the `training_config` dictionary. A YAML config that leaves out a key gets the same value, except for `nsteps` (`30,000`), `max_lr` (`1e-3`), `min_lr` (`0` instead of `1e-6`) and `decay_transition` (`0.85`).
 

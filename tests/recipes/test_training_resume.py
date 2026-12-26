@@ -1566,6 +1566,21 @@ def test_relative_checkpoint_dir(tmp_path, monkeypatch, switch):
         assert (tmp_path / "rel" / "2").is_dir()
 
 
+def test_url_checkpoint_dir_is_not_made_a_local_path(tmp_path):
+    p = _pipeline(tmp_path, checkpoint_dir="gs://bucket/run")
+    assert p._checkpoint_dir() == "gs://bucket/run"
+    with pytest.raises(ValueError, match="file system"):
+        p.train(nnx.Rngs(0), checkpoint_training=True)
+
+
+@pytest.mark.parametrize("switch", [True, False])
+def test_extend_from_in_the_training_config_is_refused(tmp_path, switch):
+    p = _pipeline(tmp_path, checkpoint_training=switch, extend_from=1)
+    with pytest.raises(ValueError, match=r"train\(\.\.\., extend_from=1\)"):
+        p.train(nnx.Rngs(0))
+    assert not (tmp_path / "ckpt").exists()
+
+
 def test_safetensors_after_a_resumed_run(tmp_path):
     a = _resumable(tmp_path / "a")
     _train(a)

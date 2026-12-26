@@ -811,9 +811,13 @@ class AbstractPipeline(abc.ABC):
     def _checkpoint_dir(self) -> str:
         """Absolute path of ``training_config["checkpoint_dir"]``.
 
-        orbax refuses a relative path, but only when it writes the weights.
+        orbax refuses a relative path, but only when it writes the weights. A
+        URL such as ``gs://bucket/run`` is not a path and stays as it is.
         """
-        return os.path.abspath(self.training_config["checkpoint_dir"])
+        checkpoint_dir = str(self.training_config["checkpoint_dir"])
+        if "://" in checkpoint_dir:
+            return checkpoint_dir
+        return os.path.abspath(checkpoint_dir)
 
     def _has_training_checkpoint(self, experiment_id) -> bool:
         """Whether there is a training checkpoint of ``experiment_id``."""
@@ -925,22 +929,24 @@ class AbstractPipeline(abc.ABC):
         Returns
         -------
         bool
-            False also if the checkpoint cannot be read into the model. The
-            state of random number generators does not count.
+            False also if the checkpoint cannot be read into the model or
+            compared with it. The state of random number generators does not
+            count.
         """
         saved = nnx.clone(model)
         try:
             nnx.update(saved, self._read_weights(folder, experiment_id, model))
+            weights = [
+                jax.tree.leaves(nnx.state(node, nnx.Not(nnx.RngState)))
+                for node in (saved, model)
+            ]
+            return all(np.array_equal(a, b) for a, b in zip(*weights))
         except Exception as exc:  # orbax has no common error for a bad item
             tqdm.write(
-                f"could not read the final checkpoint {experiment_id} in {folder}: {exc}"
+                f"could not compare the final checkpoint {experiment_id} in {folder} "
+                f"with the model: {exc}"
             )
             return False
-        weights = [
-            jax.tree.leaves(nnx.state(node, nnx.Not(nnx.RngState)))
-            for node in (saved, model)
-        ]
-        return all(np.array_equal(a, b) for a, b in zip(*weights))
 
     def _write_final_checkpoints(self, models: dict, experiment_id) -> None:
         """Write final checkpoints that do not exist yet.
@@ -1529,11 +1535,24 @@ class AbstractPipeline(abc.ABC):
         ValueError
             If ``stop_at`` or ``extend_from`` is given with the switch off, if
             ``stop_at`` is outside ``(0, target)``, if ``extend_from`` is the
-            current ``experiment_id``, or if the switch is off and this
-            ``experiment_id`` has training checkpoints.
+            current ``experiment_id`` or a key of ``training_config``, if the
+            switch is on and ``checkpoint_dir`` is a URL, or if the switch is off
+            and this ``experiment_id`` has training checkpoints.
         """
         experiment_id = self.training_config["experiment_id"]
+        if "extend_from" in self.training_config:
+            # ignoring it would start a new training from step 0
+            raise ValueError(
+                "extend_from is not a key of training_config. Give it to the "
+                "training instead: train(..., "
+                f"extend_from={self.training_config['extend_from']})"
+            )
         if checkpoint_training:
+            if "://" in self._checkpoint_dir():
+                raise ValueError(
+                    f"checkpoint_training needs a folder on a file system, and "
+                    f"checkpoint_dir is {self._checkpoint_dir()}"
+                )
             if stop_at is not None and not 0 < stop_at < target:
                 raise ValueError(
                     f"stop_at={stop_at} must be above 0 and below the length of "
@@ -2295,9 +2314,11 @@ class AbstractPipeline(abc.ABC):
             If the pipeline was built without data loaders
             (``train_dataset=None`` or ``val_dataset=None``); if
             ``checkpoint_every`` and ``save_every`` are both set and differ; if
+            ``checkpoint_dir`` is a URL and ``checkpoint_training`` is on; if
             ``stop_at`` is given without ``checkpoint_training``, is not between
             0 and the number of weight updates, or is below the step reached; if
-            ``extend_from`` is given without ``checkpoint_training``, is the
+            ``extend_from`` is a key of ``training_config``, or is given without
+            ``checkpoint_training``, is the
             current ``experiment_id``, or names a training that has no training
             checkpoint, stopped early or has reached ``nsteps``; if
             ``checkpoint_training`` is off and this ``experiment_id`` has
