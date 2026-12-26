@@ -1305,6 +1305,11 @@ class AbstractPipeline(abc.ABC):
             self._val_batch = self._prepare_batch(batch, "validation")
         return self._val_batch
 
+    def _loader_has_position(self) -> bool:
+        """Whether the training iterator can tell and change its position."""
+        loader = self.train_dataset_iter
+        return hasattr(loader, "get_state") and hasattr(loader, "set_state")
+
     def _get_loader_state(self) -> Optional[dict]:
         """Position of the training iterator in a JSON-serializable form.
 
@@ -1314,11 +1319,10 @@ class AbstractPipeline(abc.ABC):
             None if the iterator has no position, or if it cannot be stored;
             the latter gives a ``UserWarning``, once per pipeline.
         """
-        loader = self.train_dataset_iter
-        if not (hasattr(loader, "get_state") and hasattr(loader, "set_state")):
+        if not self._loader_has_position():
             return None
         try:
-            return encode_loader_state(loader.get_state())
+            return encode_loader_state(self.train_dataset_iter.get_state())
         except Exception as exc:  # any iterator, so any error
             if not self._warned_loader_state:
                 self._warned_loader_state = True
@@ -1332,22 +1336,54 @@ class AbstractPipeline(abc.ABC):
             return None
 
     def _set_loader_state(self, encoded: dict) -> None:
-        """Move the training iterator to a stored position, or warn.
+        """Move the training iterator to a stored position.
+
+        If that is not possible, the iterator stays where it was.
 
         Parameters
         ----------
         encoded : dict
             Result of :meth:`_get_loader_state`.
+
+        Raises
+        ------
+        RuntimeError
+            If the position cannot be set and the previous one cannot be set
+            again, so that the iterator is in an unknown state.
+
+        Warns
+        -----
+        UserWarning
+            If the position cannot be set.
         """
         loader = self.train_dataset_iter
-        if not (hasattr(loader, "get_state") and hasattr(loader, "set_state")):
-            return
-        try:
-            loader.set_state(decode_loader_state(encoded))
-        except Exception as exc:  # any iterator, so any error
+        problem = None
+        if not self._loader_has_position():
+            problem = "it has no get_state and set_state"
+        else:
+            try:
+                before = loader.get_state()
+            except Exception as exc:  # any iterator, so any error
+                problem = exc
+            else:
+                try:
+                    loader.set_state(decode_loader_state(encoded))
+                except Exception as exc:
+                    problem = exc
+                    # a failed set_state may have moved the iterator
+                    try:
+                        loader.set_state(before)
+                    except Exception as restore_exc:
+                        raise RuntimeError(
+                            "the stored position of the training data iterator "
+                            f"could not be set ({problem}), nor could its previous "
+                            f"one ({restore_exc}): the iterator is in an unknown "
+                            "state"
+                        ) from restore_exc
+        if problem is not None:
             warnings.warn(
                 "the stored position of the training data iterator could not be "
-                f"set ({exc}); the training continues with the loader as given",
+                f"set ({problem}); the training continues with the loader as given",
                 UserWarning,
                 stacklevel=2,
             )
@@ -1454,6 +1490,8 @@ class AbstractPipeline(abc.ABC):
         ------
         ValueError
             If there are training checkpoints but none can be read.
+        RuntimeError
+            If the training iterator is left in an unknown state.
 
         Warns
         -----
@@ -1601,7 +1639,8 @@ class AbstractPipeline(abc.ABC):
             checkpoints; or if none of the training checkpoints can be read.
         RuntimeError
             If the training loss is not finite when a training checkpoint is
-            due, or if orbax skipped the checkpoint.
+            due, if orbax skipped the checkpoint, or if a failed attempt to set
+            the position of the training iterator cannot be undone.
 
         Warns
         -----

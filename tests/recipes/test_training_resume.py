@@ -464,7 +464,32 @@ def test_loader_position_that_cannot_be_stored_warns_once(tmp_path):
     assert "loader_state" not in _progress(tmp_path, p)
 
 
-def test_loader_position_that_cannot_be_set_warns(tmp_path):
+def _finite_dataset(nsamples):
+    """Batches of the first ``nsamples`` samples, in order and not repeated."""
+    return (
+        grain.MapDataset.source(np.array(data)[:nsamples])
+        .to_iter_dataset()
+        .batch(32)
+        .map(split_obs_cond)
+    )
+
+
+def test_loader_position_out_of_range_warns_and_continues(tmp_path):
+    _train(_resumable(tmp_path, train_dataset=_finite_dataset(800)), stop_at=10)
+    # 8 batches: the stored position is past the end, and grain moves the
+    # iterator there before it finds out
+    dataset = _finite_dataset(256)
+    c = _resumable(tmp_path, train_dataset=dataset)
+    with pytest.warns(UserWarning, match="position .* could not be set"):
+        _train(c)
+    assert c.train_state.step == 12
+    # the two remaining updates took the first two batches of the loader as given
+    expected = iter(dataset)
+    next(expected), next(expected)
+    assert c.train_dataset_iter.get_state() == expected.get_state()
+
+
+def test_loader_left_in_an_unknown_position_raises(tmp_path):
     _train(_resumable(tmp_path), stop_at=5)
 
     def refuse(state):
@@ -472,8 +497,16 @@ def test_loader_position_that_cannot_be_set_warns(tmp_path):
 
     loader = _Loader()
     loader.set_state = refuse
-    c = _resumable(tmp_path, train_dataset=loader)
-    with pytest.warns(UserWarning, match="another dataset"):
+    with pytest.raises(RuntimeError, match="another dataset"):
+        _train(_resumable(tmp_path, train_dataset=loader))
+    assert loader.drawn == 0
+    assert _steps(tmp_path / "ckpt" / "training") == [5]
+
+
+def test_stored_position_without_a_loader_that_takes_it_warns(tmp_path):
+    _train(_resumable(tmp_path), stop_at=5)
+    c = _resumable(tmp_path, train_dataset=(batch for batch in train_dataset_cond))
+    with pytest.warns(UserWarning, match="position .* could not be set .*get_state"):
         _train(c)
     assert c.train_state.step == 12
 
