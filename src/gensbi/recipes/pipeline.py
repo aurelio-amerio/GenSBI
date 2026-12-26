@@ -40,6 +40,7 @@ from gensbi.recipes.training_checkpoint import (
     COMPARED_KEYS,
     PROGRESS_VERSION,
     TRAINING_DIR,
+    LoadedCheckpoint,
     TrainState,
     batch_fingerprint,
     decode_loader_state,
@@ -1570,14 +1571,22 @@ class AbstractPipeline(abc.ABC):
                 f"in {manager.directory}"
             )
         states = {name: nnx.state(node) for name, node in self._train_nodes(state).items()}
+        if state.best_state is not None:
+            states["best_model"] = state.best_state
+            states["best_ema_model"] = state.best_state_ema
         write_training_checkpoint(manager, state.step, states, self._get_progress(state))
         tqdm.write(f"saved training checkpoint @ step {state.step}")
 
-    def _load_train_state(self, state: TrainState) -> Optional[tuple]:
+    def _load_train_state(self, state: TrainState) -> Optional[LoadedCheckpoint]:
         """Continue from the newest readable training checkpoint, if there is one.
 
         The model, the EMA model, the optimizers, ``state.rngs``, the fields of
         ``state`` and the position of the training iterator are set in place.
+        Nothing on disk is changed.
+
+        If early stopping is on but was off in the checkpoint, the loaded weights
+        become the best ones so far, ``state.counter`` is 0 and ``state.min_val``
+        is None: the caller measures it, as at the start of a training.
 
         Parameters
         ----------
@@ -1586,10 +1595,11 @@ class AbstractPipeline(abc.ABC):
 
         Returns
         -------
-        tuple or None
-            ``(progress, damaged)``: the stored bookkeeping and the newer steps
-            that could not be read. None if ``checkpoint_dir`` holds no training
-            checkpoint and nothing was changed.
+        LoadedCheckpoint or None
+            The stored bookkeeping and the newer steps that could not be read;
+            the caller deletes these before it writes a checkpoint. None if
+            ``checkpoint_dir`` holds no training checkpoint and nothing was
+            changed.
 
         Raises
         ------
@@ -1609,19 +1619,30 @@ class AbstractPipeline(abc.ABC):
         if latest_training_step(checkpoint_dir) is None:
             return None
 
+        early_stopping = self.training_config["early_stopping"]
         nodes = self._train_nodes(state)
-        templates = {name: nnx.state(node) for name, node in nodes.items()}
+        # Copies to load the best weights into, so that these are cast and placed
+        # as the models are.
+        best_nodes = {}
+        if early_stopping:
+            best_nodes = {
+                "best_model": nnx.clone(self.model),
+                "best_ema_model": nnx.clone(self.ema_model),
+            }
         _, states, progress, damaged = read_training_checkpoint(
-            checkpoint_dir, templates, log=tqdm.write
+            checkpoint_dir,
+            {name: nnx.state(node) for name, node in nodes.items()},
+            optional={name: nnx.state(node) for name, node in best_nodes.items()},
+            log=tqdm.write,
         )
-        for name, node in nodes.items():
-            restored = _cast_state_to_target_dtypes(states[name], templates[name])
+        nodes.update(best_nodes)
+        for name, restored in states.items():
+            restored = _cast_state_to_target_dtypes(restored, nnx.state(nodes[name]))
             if name == "rngs":
                 restored = jax.tree.map(_uncommitted, restored)
-            nnx.update(node, restored)
-        self._reshard(
-            self.model, self.ema_model, state.optimizer, state.ema_optimizer
-        )
+            nnx.update(nodes[name], restored)
+            if name != "rngs":
+                self._reshard(nodes[name])
 
         state.step = progress["step"]
         state.stopped_early = progress["stopped_early"]
@@ -1636,9 +1657,16 @@ class AbstractPipeline(abc.ABC):
             jnp.asarray(progress["rng_val"], jnp.uint32),
             impl=jax.random.key_impl(state.rng_val),
         )
-        if self.training_config["early_stopping"]:
-            state.best_state = _snapshot_state(self.model)
-            state.best_state_ema = _snapshot_state(self.ema_model)
+        if early_stopping:
+            if "best_model" in states:
+                state.best_state = nnx.state(best_nodes["best_model"])
+                state.best_state_ema = nnx.state(best_nodes["best_ema_model"])
+            else:
+                # The stored min_val belongs to weights that were not kept.
+                state.best_state = _snapshot_state(self.model)
+                state.best_state_ema = _snapshot_state(self.ema_model)
+                state.min_val = None
+                state.counter = 0
 
         stored = progress["val_fingerprint"]
         if (
@@ -1655,11 +1683,11 @@ class AbstractPipeline(abc.ABC):
             )
         if "loader_state" in progress:
             self._set_loader_state(progress["loader_state"])
-        return progress, damaged
+        return LoadedCheckpoint(progress, damaged)
 
     def _resume(
         self, state: TrainState, stop_at: Optional[int]
-    ) -> Optional[dict]:
+    ) -> Optional[LoadedCheckpoint]:
         """Load the training checkpoint into ``state``, and log where the run starts.
 
         Parameters
@@ -1671,8 +1699,9 @@ class AbstractPipeline(abc.ABC):
 
         Returns
         -------
-        dict or None
-            The stored bookkeeping, or None if the training starts at step 0.
+        LoadedCheckpoint or None
+            Result of :meth:`_load_train_state`; None if the training starts at
+            step 0.
 
         Raises
         ------
@@ -1706,10 +1735,11 @@ class AbstractPipeline(abc.ABC):
             reason = (
                 "it stopped early, so a larger nsteps does not continue it"
                 if state.stopped_early
-                else f"it reached its target of {state.target} weight updates"
+                else f"{state.step} weight updates are done, so it reached its "
+                f"target of {state.target}"
             )
             tqdm.write(f"nothing is trained: {reason}")
-        return loaded[0]
+        return loaded
 
     def train(
         self,
@@ -1740,13 +1770,15 @@ class AbstractPipeline(abc.ABC):
             Whether to save everything needed to continue the training under
             ``<checkpoint_dir>/training``, and to continue from the newest
             checkpoint there: every ``training_config["checkpoint_every"]``
-            weight updates, at a planned stop and at the end. The random keys of
-            a resumed training are the stored ones, not those of ``rngs``. If
-            None (default), uses ``training_config["checkpoint_training"]``,
-            which is False if absent. A training that stopped early or has
-            reached ``nsteps`` of this call is finished and is not trained again:
-            its weights are loaded and its history returned. A larger ``nsteps``
-            extends a training that did not stop early.
+            weight updates, at a planned stop and at the end. If the newest one
+            cannot be read, the training continues from the one before it and
+            deletes the damaged one. The random keys of a resumed training are
+            the stored ones, not those of ``rngs``. If None (default), uses
+            ``training_config["checkpoint_training"]``, which is False if absent.
+            A training that stopped early or has reached ``nsteps`` of this call
+            is finished and is not trained again: its weights are loaded and its
+            history returned. A larger ``nsteps`` extends a training that did not
+            stop early.
         stop_at : int, optional
             Stop after this many weight updates in total, counting those of
             earlier calls, and leave the pipeline ready for sampling. A later
@@ -1815,7 +1847,15 @@ class AbstractPipeline(abc.ABC):
         val_step = self.get_val_step_fn(loss_fn)
 
         batch_val = self._get_validation_batch(keep=checkpoint_training)
-        progress = self._resume(state, stop_at) if checkpoint_training else None
+        loaded = self._resume(state, stop_at) if checkpoint_training else None
+        start = state.step
+        end = state.target if stop_at is None else stop_at
+        if state.finished:
+            end = start  # nothing left to train
+        if checkpoint_training and save_model and start < end:
+            # before the training, not after it, and before anything is changed
+            self._check_final_checkpoint_is_free()
+
         if state.min_val is None:
             # Same mesh context as the loop below, so val_step compiles once.
             with mesh_context(self.mesh):
@@ -1891,18 +1931,10 @@ class AbstractPipeline(abc.ABC):
                 ),
             )
 
-        start = state.step
-        end = state.target if stop_at is None else stop_at
-        if state.finished:
-            end = start  # nothing left to train
-
         training_manager = None
         if checkpoint_training and start < end:
-            # before the training, not after it, and before anything is written
-            if save_model:
-                self._check_final_checkpoint_is_free()
-            if progress is not None:
-                self._warn_changed_config(progress, state.target)
+            if loaded is not None:
+                self._warn_changed_config(loaded.progress, state.target)
             training_manager = open_training_manager(
                 self.training_config["checkpoint_dir"]
             )
@@ -1917,6 +1949,12 @@ class AbstractPipeline(abc.ABC):
         l_val = state.min_val  # initialize l_val
 
         try:
+            if training_manager is not None and loaded is not None:
+                for step in loaded.damaged:
+                    # orbax skips every save up to the newest step in the folder
+                    training_manager.delete(step)
+                    tqdm.write(f"deleted the damaged training checkpoint @ step {step}")
+
             # The loop runs under the mesh (jax.set_mesh) so sharding
             # constraints inside jitted steps resolve; a no-op without one.
             with mesh_context(self.mesh):

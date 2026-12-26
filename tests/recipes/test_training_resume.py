@@ -31,6 +31,7 @@ from tests.recipes.model_test_helpers import (
     train_dataset_cond,
     val_dataset_cond,
 )
+from tests.recipes.test_training_loop import _params, _scripted_validation
 
 
 def _pipeline(
@@ -568,14 +569,16 @@ def test_finished_run_is_not_trained_again(tmp_path, capsys):
 @pytest.mark.parametrize("missing", ["1", "ema/1"])
 def test_finished_run_writes_a_missing_final_checkpoint(tmp_path, missing):
     # a job may be killed before the final checkpoint, or between its two halves
-    _resumable(tmp_path).train(nnx.Rngs(0))
+    a = _resumable(tmp_path)
+    a.train(nnx.Rngs(0))
     shutil.rmtree(tmp_path / "ckpt" / missing)
     _train(_resumable(tmp_path))  # save_model=False leaves it missing
     assert not (tmp_path / "ckpt" / missing).exists()
-    p = _resumable(tmp_path)
-    p.train(nnx.Rngs(0))
-    assert (tmp_path / "ckpt" / "1").is_dir()
-    assert (tmp_path / "ckpt" / "ema" / "1").is_dir()
+    _resumable(tmp_path).train(nnx.Rngs(0))
+    restored = _pipeline(tmp_path)
+    restored.restore_model()
+    _assert_trees_equal(_weights(restored.model), _weights(a.model))
+    _assert_trees_equal(_weights(restored.ema_model), _weights(a.ema_model))
 
 
 def test_finished_run_that_cannot_be_saved_warns(tmp_path):
@@ -584,10 +587,27 @@ def test_finished_run_that_cannot_be_saved_warns(tmp_path):
     a.save_model(experiment_id=5)
     p = _resumable(tmp_path)
     _forbid_save_model(p)
-    with pytest.warns(UserWarning, match="experiment_id") as record:
+    with pytest.warns(UserWarning, match="Use a higher experiment_id"):
         p.train(nnx.Rngs(0))
-    assert "higher experiment_id" in str(record[0].message)
     assert not (tmp_path / "ckpt" / "1").exists()
+
+
+def test_finished_run_past_its_target_logs_both_numbers(tmp_path, capsys):
+    _train(_resumable(tmp_path))
+    capsys.readouterr()
+    p = _resumable(tmp_path)
+    _train(p, nsteps=6)
+    assert p.train_state.step == 12
+    out = capsys.readouterr().out
+    assert "12 weight updates are done" in out and "target of 6" in out
+
+
+def test_blocked_final_checkpoint_leaves_the_pipeline_in_eval_mode(tmp_path):
+    p = _resumable(tmp_path)
+    p.train(nnx.Rngs(0))
+    with pytest.raises(ValueError, match="experiment_id"):
+        p.train(nnx.Rngs(0), nsteps=16)
+    assert p.model.drop.deterministic and p.ema_model.drop.deterministic
 
 
 def test_changed_nsteps_warns_and_continues(tmp_path):
@@ -714,3 +734,141 @@ def test_start_without_a_checkpoint_is_logged(tmp_path, capsys):
     out = capsys.readouterr().out
     assert str(tmp_path / "ckpt" / "training") in out
     assert "starts at step 0" in out
+
+
+# ---------------------------------------------------------------------------
+# early stopping across a resume, damaged checkpoints
+# ---------------------------------------------------------------------------
+
+# A validation after every update from the 2nd on, and weights that move visibly.
+_EARLY_STOPPING = dict(nsteps=40, val_every=1, early_stopping=True, max_lr=1e-2)
+
+# Best at the 2nd call: one before the training and one after update 2.
+_LOSSES = [1.0, 0.5] + [5.0] * 20
+
+
+def _stop_at_4(folder, **overrides):
+    """Train 4 updates, which take the first 4 of ``_LOSSES``."""
+    p = _resumable(folder, **{**_EARLY_STOPPING, **overrides})
+    recorded, recorded_ema = _scripted_validation(p, _LOSSES[:4])
+    _train(p, stop_at=4)
+    assert len(recorded) == 4
+    return p, recorded, recorded_ema
+
+
+def test_early_stop_after_a_resume_returns_the_best_weights(tmp_path):
+    a = _resumable(tmp_path / "a", **_EARLY_STOPPING)
+    _scripted_validation(a, _LOSSES)
+    la = _train(a)
+
+    _, recorded, recorded_ema = _stop_at_4(tmp_path / "b")
+    c = _resumable(tmp_path / "b", **_EARLY_STOPPING)
+    _scripted_validation(c, _LOSSES[4:])  # a resumed run has no validation before it
+    lc = _train(c)
+
+    assert c.train_state.stopped_early and c.train_state.step == a.train_state.step == 13
+    _assert_trees_equal(_trees(c), _trees(a))
+    assert lc == la
+    _assert_trees_equal(_params(c.model), recorded[1])
+    _assert_trees_equal(_params(c.ema_model), recorded_ema[1])
+
+
+@pytest.mark.parametrize("early_stopping", [True, False])
+def test_best_weights_are_stored_only_with_early_stopping(tmp_path, early_stopping):
+    _train(_resumable(tmp_path, early_stopping=early_stopping), stop_at=5)
+    for name in ("best_model", "best_ema_model"):
+        item = tmp_path / "ckpt" / "training" / "5" / name
+        assert item.exists() is early_stopping
+
+
+def test_a_run_that_stopped_early_stays_finished(tmp_path):
+    _, recorded, recorded_ema = _stop_at_4(tmp_path)
+    c = _resumable(tmp_path, **_EARLY_STOPPING)
+    _scripted_validation(c, _LOSSES[4:])
+    losses = _train(c)
+
+    d = _resumable(tmp_path, **{**_EARLY_STOPPING, "nsteps": 80})
+    validated, _ = _scripted_validation(d, [0.1])
+    assert _train(d) == losses
+    assert d.train_state.step == 13 and d.train_state.finished and validated == []
+    _assert_trees_equal(_params(d.model), recorded[1])
+    _assert_trees_equal(_params(d.ema_model), recorded_ema[1])
+    assert _steps(tmp_path / "ckpt" / "training") == [4, 13]
+
+
+def test_early_stopping_switched_on_starts_from_the_weights_at_the_resume(tmp_path):
+    b, _, _ = _stop_at_4(tmp_path, early_stopping=False)
+    assert b.train_state.counter == 2
+    c = _resumable(tmp_path, **_EARLY_STOPPING)
+    recorded, _ = _scripted_validation(c, [2.0] + [5.0] * 20)
+    with pytest.warns(UserWarning, match="early_stopping: False -> True"):
+        _train(c)
+    # the loaded weights are validated first, and all 11 later ones are worse
+    assert len(recorded) == 12
+    s = c.train_state
+    assert (s.stopped_early, s.step, s.counter, float(s.min_val)) == (True, 15, 11, 2.0)
+    assert (tmp_path / "ckpt" / "training" / "15" / "best_model").exists()
+    _assert_trees_equal(_params(c.model), _params(b.model))
+    _assert_trees_equal(_params(c.ema_model), _params(b.ema_model))
+
+
+def test_blocked_final_checkpoint_leaves_the_loaded_weights_untouched(tmp_path):
+    b = _resumable(tmp_path, early_stopping=False)
+    _train(b, stop_at=5)
+    b.save_model(experiment_id=1)
+    c = _resumable(tmp_path, early_stopping=True)  # would validate before training
+    with pytest.raises(ValueError, match="experiment_id"):
+        c.train(nnx.Rngs(0))
+    _assert_trees_equal(_trees(c), _trees(b))  # with the dropout counters
+
+
+def test_early_stopping_switched_off_ignores_the_best_weights(tmp_path):
+    a = _resumable(tmp_path / "a")
+    la = _train(a)
+    _train(_resumable(tmp_path / "b", early_stopping=True), stop_at=5)
+    folder = tmp_path / "b" / "ckpt" / "training"
+    shutil.rmtree(folder / "5" / "best_model")  # so that reading it would fail
+    c = _resumable(tmp_path / "b")
+    with pytest.warns(UserWarning, match="early_stopping: True -> False"):
+        lc = _train(c)
+    _assert_trees_equal(_trees(c), _trees(a))
+    assert lc == la and c.train_state.best_state is None
+    assert not (folder / "12" / "best_model").exists()
+
+
+def test_damaged_newest_checkpoint_in_a_run(tmp_path, capsys):
+    a = _resumable(tmp_path / "a", checkpoint_every=4)
+    la = _train(a)
+    _train(_resumable(tmp_path / "b", checkpoint_every=4), stop_at=8)
+    folder = tmp_path / "b" / "ckpt" / "training"
+    assert _steps(folder) == [4, 8]
+    shutil.rmtree(folder / "8" / "optimizer")
+
+    # nothing is trained: the damaged checkpoint is left alone
+    c = _resumable(tmp_path / "b", checkpoint_every=4)
+    _train(c, stop_at=4)
+    assert c.train_state.step == 4 and _steps(folder) == [4, 8]
+    assert "deleted" not in capsys.readouterr().out
+
+    c = _resumable(tmp_path / "b", checkpoint_every=4)
+    lc = _train(c)
+    out = capsys.readouterr().out
+    assert out.count("deleted the damaged training checkpoint") == 1
+    _assert_trees_equal(_trees(c), _trees(a))
+    assert lc == la
+    assert _steps(folder) == [8, 12]
+    assert (folder / "8" / "optimizer").is_dir()  # written again
+
+
+@pytest.mark.parametrize("damage", ["progress", "all"])
+def test_incomplete_checkpoint_folder_is_deleted(tmp_path, damage):
+    _train(_resumable(tmp_path, checkpoint_every=4), stop_at=8)
+    folder = tmp_path / "ckpt" / "training"
+    if damage == "all":
+        shutil.rmtree(folder / "8")
+        (folder / "8").mkdir()
+    else:
+        shutil.rmtree(folder / "8" / damage)
+    c = _resumable(tmp_path)
+    _train(c, stop_at=6)  # below the damaged step
+    assert c.train_state.step == 6 and _steps(folder) == [4, 6]

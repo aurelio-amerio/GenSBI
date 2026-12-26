@@ -15,7 +15,7 @@ import base64
 import dataclasses
 import json
 import os
-from typing import Any, Callable, Optional
+from typing import Any, Callable, NamedTuple, Optional
 
 import jax
 import jax.numpy as jnp
@@ -98,6 +98,22 @@ class TrainState:
     def finished(self) -> bool:
         """Whether there is nothing left to train in this call."""
         return self.stopped_early or self.step >= self.target
+
+
+class LoadedCheckpoint(NamedTuple):
+    """
+    What loading a training checkpoint gives besides the filled state.
+
+    Parameters
+    ----------
+    progress : dict
+        The stored bookkeeping.
+    damaged : list of int
+        Newer steps that could not be read.
+    """
+
+    progress: dict
+    damaged: list
 
 
 def _training_dir(checkpoint_dir) -> str:
