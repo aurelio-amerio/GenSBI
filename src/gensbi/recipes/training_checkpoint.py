@@ -69,7 +69,8 @@ class TrainState:
     val_loss_array : list, optional
         History of the validation loss.
     best_state : nnx.State, optional
-        State of the model at its best validation.
+        State of the model at its best validation. Only recorded with early
+        stopping on, as is ``best_state_ema``.
     best_state_ema : nnx.State, optional
         State of the EMA model at its best validation.
     stopped_early : bool, optional

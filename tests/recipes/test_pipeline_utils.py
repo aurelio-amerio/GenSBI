@@ -175,6 +175,21 @@ def test_parse_training_config_does_not_scale_steps_by_multistep(tmp_path):
     assert {k: tc[k] for k in expected} == expected
 
 
+def test_parse_training_config_reads_the_checkpoint_keys(tmp_path):
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text(
+        "training:\n  checkpoint_every: 2000\n  checkpoint_training: true\n"
+    )
+    tc = parse_training_config(str(cfg))
+    assert tc["checkpoint_every"] == 2000
+    assert tc["checkpoint_training"] is True
+
+    cfg.write_text("training:\n  nsteps: 10\n")
+    tc = parse_training_config(str(cfg))
+    assert tc["checkpoint_every"] is None
+    assert tc["checkpoint_training"] is False
+
+
 def test_resolve_embedding_ids_patch_size():
     # 2D strategy uses size -> 16/8 * 16/8 = 4 tokens
     ids, dim_ = _resolve_embedding_ids((16, 16), "rope2d", semantic_id=0, size=8)

@@ -35,6 +35,7 @@ import warnings
 import flax.traverse_util as tu
 
 
+from gensbi.recipes.training_checkpoint import TrainState
 from gensbi.utils.misc import get_colored_value
 from gensbi.utils.serialization import save_safetensors, load_safetensors
 from gensbi.sharding import (
@@ -411,6 +412,8 @@ class AbstractPipeline(abc.ABC):
         self.p0_dist_model = None  # to be set in subclass
         self.loss_fn = None  # to be set in subclass
         self.path = None  # to be set in subclass
+
+        self.train_state = None  # set by train()
 
     @abc.abstractmethod
     def init_pipeline_from_config(
@@ -1133,6 +1136,70 @@ class AbstractPipeline(abc.ABC):
 
         return l_val, ratio, min_val, best_state, best_state_ema, counter
 
+    def _checkpoint_every(self) -> int:
+        """Interval of the intermediate checkpoints, in weight updates.
+
+        Returns
+        -------
+        int
+            ``training_config["checkpoint_every"]``, else its alias
+            ``"save_every"``, else 0 (no intermediate checkpoints).
+
+        Raises
+        ------
+        ValueError
+            If both keys are set and differ.
+        """
+        every = self.training_config.get("checkpoint_every")
+        alias = self.training_config.get("save_every")
+        if every is not None and alias is not None and every != alias:
+            raise ValueError(
+                f"training_config has checkpoint_every={every} and "
+                f"save_every={alias}; they are the same setting, so set only one"
+            )
+        return every or alias or 0
+
+    def _init_train_state(self, rngs: nnx.Rngs, target: int) -> TrainState:
+        """Create the state of a training that starts at step 0.
+
+        Parameters
+        ----------
+        rngs : nnx.Rngs
+            Random number generators of the training; the validation key is
+            drawn from them.
+        target : int
+            Number of weight updates at which the training ends.
+
+        Returns
+        -------
+        TrainState
+            New optimizers, and with ``training_config["early_stopping"]`` on
+            the current weights as the best ones so far. ``min_val`` is not set:
+            it takes a validation batch.
+        """
+        optimizer = self._get_optimizer()
+        ema_optimizer = self._get_ema_optimizer()
+        if self.mesh is not None:
+            # Optimizer state normally inherits the parameters' placement
+            # (optax zeros_like); this catches transforms that allocate with
+            # jnp.zeros(shape) instead.
+            self._shard(optimizer)
+            self._shard(ema_optimizer)
+
+        state = TrainState(
+            optimizer=optimizer,
+            ema_optimizer=ema_optimizer,
+            rngs=rngs,
+            rng_val=rngs.val_step(),
+            target=target,
+        )
+        # The best weights so far. Only early stopping uses them, and they keep a
+        # second copy of the parameters in memory.
+        if self.training_config["early_stopping"]:
+            state.best_state = _snapshot_state(self.model)
+            state.best_state_ema = _snapshot_state(self.ema_model)
+        return state
+
     def train(
         self, rngs: nnx.Rngs, nsteps: Optional[int] = None, save_model=True
     ) -> Tuple[list, list]:
@@ -1162,7 +1229,8 @@ class AbstractPipeline(abc.ABC):
         ------
         ValueError
             If the pipeline was built without data loaders
-            (``train_dataset=None`` or ``val_dataset=None``).
+            (``train_dataset=None`` or ``val_dataset=None``), or if
+            ``checkpoint_every`` and ``save_every`` are both set and differ.
         """
         if self.train_dataset_iter is None or self.val_dataset_iter is None:
             raise ValueError(
@@ -1170,51 +1238,37 @@ class AbstractPipeline(abc.ABC):
                 "train_dataset=None or val_dataset=None (inference only)."
             )
 
-        optimizer = self._get_optimizer()
-        ema_optimizer = self._get_ema_optimizer()
-        if self.mesh is not None:
-            # Optimizer state normally inherits the parameters' placement
-            # (optax zeros_like); this catches transforms that allocate with
-            # jnp.zeros(shape) instead.
-            self._shard(optimizer)
-            self._shard(ema_optimizer)
+        checkpoint_every = self._checkpoint_every()
 
-        # The best weights so far. Only early stopping uses them, and they keep a
-        # second copy of the parameters in memory.
-        early_stopping = self.training_config["early_stopping"]
-        best_state = best_state_ema = None
-        if early_stopping:
-            best_state = _snapshot_state(self.model)
-            best_state_ema = _snapshot_state(self.ema_model)
+        if nsteps is None:
+            nsteps = self.training_config["nsteps"]
+        state = self._init_train_state(rngs, nsteps)
+        self.train_state = state
 
         loss_fn = self.get_loss_fn()
 
         train_step = self.get_train_step_fn(loss_fn)
         val_step = self.get_val_step_fn(loss_fn)
 
-        rng_val = rngs.val_step()
         batch_val = self._prepare_batch(next(self.val_dataset_iter), "validation")
-        # Same mesh context as the loop below, so val_step compiles once.
-        with mesh_context(self.mesh):
-            min_val = val_step(self.model, batch_val, rng_val)
+        if state.min_val is None:
+            # Same mesh context as the loop below, so val_step compiles once.
+            with mesh_context(self.mesh):
+                state.min_val = val_step(self.model, batch_val, state.rng_val)
 
         val_error_ratio = self.training_config.get("val_error_ratio", 1.3)
-        counter = 0
         cmax = 10
-
-        loss_array = []
-        val_loss_array = []
 
         self.model.train()
         self.ema_model.train()
 
-        if nsteps is None:
-            nsteps = self.training_config["nsteps"]
+        early_stopping = self.training_config["early_stopping"]
         val_every = self.training_config["val_every"]
 
         experiment_id = self.training_config["experiment_id"]
 
-        # Periodic intermediate checkpointing (training.save_every, in weight updates):
+        # Periodic intermediate checkpointing (training.checkpoint_every, or its
+        # alias save_every, in weight updates):
         # a wall-time-killed job (e.g. the IFIC condor 48h cutoff) otherwise
         # loses the whole run, since save_model only runs after the loop
         # ends. Absent/None/0 keeps behavior byte-identical to before this
@@ -1224,10 +1278,9 @@ class AbstractPipeline(abc.ABC):
         # `wip_ema` subdirectory keyed by the weight-update index, via
         # long-lived managers created once so max_to_keep=2 rotates old
         # intermediates away automatically.
-        save_every = self.training_config.get("save_every") or 0
         intermediate_manager = None
         intermediate_manager_ema = None
-        if save_every:
+        if checkpoint_every:
             wip_dir = os.path.join(self.training_config["checkpoint_dir"], "wip")
             wip_dir_ema = os.path.join(self.training_config["checkpoint_dir"], "wip_ema")
 
@@ -1274,10 +1327,9 @@ class AbstractPipeline(abc.ABC):
             )
 
         multistep = self.training_config["multistep"]
-        pbar = tqdm(range(nsteps * multistep))  # counts mini-batches
-        l_train = None
+        pbar = tqdm(range(state.target * multistep))  # counts mini-batches
         ratio = 0  # initialize ratio
-        l_val = min_val  # initialize l_val
+        l_val = state.min_val  # initialize l_val
 
         try:
             # The loop runs under the mesh (jax.set_mesh) so sharding
@@ -1289,28 +1341,44 @@ class AbstractPipeline(abc.ABC):
 
                     batch = self._prepare_batch(next(self.train_dataset_iter), "train")
 
-                    loss = train_step(self.model, optimizer, batch, rngs.train_step())
+                    loss = train_step(
+                        self.model, state.optimizer, batch, state.rngs.train_step()
+                    )
                     # update the parameters ema
                     if end_of_group:
-                        ema_step(self.ema_model, self.model, ema_optimizer)
+                        ema_step(self.ema_model, self.model, state.ema_optimizer)
 
                     decay = 0.99
 
-                    if j == 0:
-                        l_train = loss
+                    if state.l_train is None:
+                        state.l_train = loss
                     else:
-                        l_train = decay * l_train + (1 - decay) * loss
+                        state.l_train = decay * state.l_train + (1 - decay) * loss
+
+                    if end_of_group:
+                        state.step = u + 1  # weight updates completed
 
                     if end_of_group and u > 0 and u % val_every == 0:
-                        l_val, ratio, min_val, best_state, best_state_ema, counter = (
-                            self._run_validation(
-                                val_step, batch_val, rng_val, min_val,
-                                best_state, best_state_ema, counter, val_error_ratio,
-                                loss_array, val_loss_array, l_train,
-                            )
+                        (
+                            l_val,
+                            ratio,
+                            state.min_val,
+                            state.best_state,
+                            state.best_state_ema,
+                            state.counter,
+                        ) = self._run_validation(
+                            val_step, batch_val, state.rng_val, state.min_val,
+                            state.best_state, state.best_state_ema, state.counter,
+                            val_error_ratio, state.loss_array,
+                            state.val_loss_array, state.l_train,
                         )
 
-                    if end_of_group and save_every and u > 0 and u % save_every == 0:
+                    if (
+                        end_of_group
+                        and checkpoint_every
+                        and u > 0
+                        and u % checkpoint_every == 0
+                    ):
                         self._save_intermediate_checkpoint(
                             intermediate_manager, intermediate_manager_ema, u
                         )
@@ -1318,15 +1386,18 @@ class AbstractPipeline(abc.ABC):
                     # print stats
                     if j > 0 and j % 10 == 0:
                         pbar.set_postfix(
-                            loss=f"{l_train:.4f}",
+                            loss=f"{state.l_train:.4f}",
                             ratio=get_colored_value(ratio, thresholds=(1.1, 1.3)),
-                            counter=counter,
+                            counter=state.counter,
                             val_loss=f"{l_val:.4f}",
                         )
 
-                    if counter > cmax and early_stopping:
+                    if end_of_group and early_stopping and state.counter > cmax:
                         print("Early stopping")
-                        self._restore_best_state(best_state, best_state_ema)
+                        self._restore_best_state(
+                            state.best_state, state.best_state_ema
+                        )
+                        state.stopped_early = True
                         break
         finally:
             # Runs on normal completion, early-stopping break, and any
@@ -1344,7 +1415,7 @@ class AbstractPipeline(abc.ABC):
 
         self._wrap_model()
 
-        return loss_array, val_loss_array
+        return state.loss_array, state.val_loss_array
 
     @abc.abstractmethod
     def get_sampler(
