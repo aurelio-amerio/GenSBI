@@ -1055,8 +1055,9 @@ class AbstractPipeline(abc.ABC):
             # this very method. The one for a newer format can stand as it is.
             if error.__cause__ is None:
                 raise
+            which = "checkpoints" if step is None else f"checkpoint at step {step}"
             raise ValueError(
-                f"no weights can be read from the training checkpoints in "
+                f"no weights can be read from the training {which} in "
                 f"{checkpoint_dir}: either the model differs from the saved one, "
                 "or the files are damaged"
             ) from error

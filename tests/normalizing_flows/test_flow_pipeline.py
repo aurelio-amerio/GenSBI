@@ -11,6 +11,7 @@ import pytest
 from gensbi.models import MAFlow, MAFlowParams
 from gensbi.recipes.flow_pipeline import ConditionalFlowPipeline
 from gensbi.recipes.utils import _require_channel, _single_obs
+from tests.recipes.test_training_resume import _assert_trees_equal, _trees
 
 DIM_OBS = 2
 DIM_COND = 3
@@ -174,6 +175,26 @@ def test_train_warns_without_standardization(tmp_path):
     pipe = build_pipeline(checkpoint_dir=str(tmp_path))
     with pytest.warns(UserWarning, match="fit_standardization"):
         pipe.train(nnx.Rngs(0), nsteps=1, save_model=False)
+
+
+def test_flow_pipeline_resumes(tmp_path):
+    def make(name):
+        return build_pipeline(checkpoint_dir=str(tmp_path / name), checkpoint_training=True,
+                              nsteps=8, warmup_steps=2, early_stopping=False)
+
+    theta = DATA[:800, :DIM_OBS]
+    a = make("a")
+    a.fit_standardization(theta)
+    a_losses = a.train(nnx.Rngs(0), save_model=False)
+    b = make("b")
+    b.fit_standardization(theta)
+    b.train(nnx.Rngs(0), save_model=False, stop_at=4)
+    c = make("b")
+    c.fit_standardization(theta + 3.0)  # the stored statistics must win
+    c_losses = c.train(nnx.Rngs(1), save_model=False)
+
+    assert c_losses == a_losses
+    _assert_trees_equal(_trees(c), _trees(a))  # includes the statistics
 
 
 def test_sample_shape(tmp_path):

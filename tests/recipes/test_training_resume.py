@@ -976,7 +976,8 @@ def test_restore_intermediate_reads_a_training_checkpoint(tmp_path, damage):
     _assert_trees_equal(_model_weights(c), _model_weights(b))
     _assert_weights_differ(_weights(c.model), _weights(c.ema_model))
     assert c.model.drop.deterministic and c.ema_model.drop.deterministic
-    assert c.model_wrapped is not None and c.ema_model_wrapped is not None
+    assert c.model_wrapped.model is c.model
+    assert c.ema_model_wrapped.model is c.ema_model
     assert _files(tmp_path / "ckpt") == before
 
 
@@ -1007,6 +1008,8 @@ def test_restore_intermediate_of_another_model_raises(tmp_path):
         c.restore_intermediate()
     assert "restore_intermediate()" not in str(error.value)
     assert isinstance(error.value.__cause__, ValueError)
+    with pytest.raises(ValueError, match="checkpoint at step 5"):
+        c.restore_intermediate(step=5)
 
 
 def test_restore_intermediate_of_a_newer_format_says_so(tmp_path, monkeypatch):
