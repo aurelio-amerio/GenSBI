@@ -343,8 +343,6 @@ class AbstractPipeline(abc.ABC):
             else 0.0
         )
 
-        os.makedirs(self.training_config["checkpoint_dir"], exist_ok=True)
-
         # Multi-device placement. mesh=None (and no "mesh" key) keeps the
         # single-device path untouched: no device_put, no mesh context.
         self.mesh = resolve_mesh(

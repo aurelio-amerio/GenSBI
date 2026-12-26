@@ -211,8 +211,6 @@ class AbstractVAEPipeline:
             else 0.0
         )
 
-        os.makedirs(self.training_config["checkpoint_dir"], exist_ok=True)
-
         self.model = model_cls(self.params)
 
         self.ema_model = nnx.clone(self.model)

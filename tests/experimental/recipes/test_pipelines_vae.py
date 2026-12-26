@@ -164,3 +164,18 @@ def test_vae_pipeline(pipeline_cls, params, train_dataset, val_dataset):
         assert jnp.allclose(
             x_out_ema, out_ema_restored
         ), "Restored ema model output does not match original ema model output."
+
+
+@pytest.mark.experimental
+def test_vae_build_does_not_create_checkpoint_dir(tmp_path):
+    training_config = VAE1DPipeline.get_default_training_config()
+    training_config["checkpoint_dir"] = str(tmp_path / "ckpt")
+
+    VAE1DPipeline(
+        train_dataset=train_dataset_1D,
+        val_dataset=val_dataset_1D,
+        params=ae_params_1D,
+        training_config=training_config,
+    )
+
+    assert not (tmp_path / "ckpt").exists()
