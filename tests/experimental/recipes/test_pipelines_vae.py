@@ -319,3 +319,18 @@ def test_vae_parse_training_config_does_not_scale_steps_by_multistep(tmp_path):
     tc = parse_training_config(str(cfg))
     expected = dict(nsteps=10, val_every=5, warmup_steps=3, multistep=2)
     assert {k: tc[k] for k in expected} == expected
+
+
+@pytest.mark.experimental
+def test_vae_warns_that_checkpoint_training_is_not_supported(tmp_path):
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text("training:\n  checkpoint_training: true\n")
+    pipeline = _make_small_vae_pipeline(tmp_path, **parse_training_config(str(cfg)))
+    with pytest.warns(UserWarning, match="checkpoint_training"):
+        pipeline.train(nnx.Rngs(0), nsteps=1, save_model=False)
+
+    cfg.write_text("training:\n  multistep: 1\n")
+    pipeline = _make_small_vae_pipeline(tmp_path, **parse_training_config(str(cfg)))
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message=".*checkpoint_training")
+        pipeline.train(nnx.Rngs(0), nsteps=1, save_model=False)

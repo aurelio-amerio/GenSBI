@@ -42,6 +42,7 @@ import orbax.checkpoint as ocp
 from tqdm import tqdm
 
 import os
+import warnings
 
 from gensbi.experimental.models.autoencoders import (
     AutoEncoderParams,
@@ -105,6 +106,10 @@ def parse_training_config(config_path: str):
     training_config["experiment_id"] = experiment_id
     training_config["multistep"] = multistep
     training_config["warmup_steps"] = warmup_steps
+    # not supported: kept so that train() can say so
+    training_config["checkpoint_training"] = train_params.get(
+        "checkpoint_training", False
+    )
 
     return training_config
 
@@ -588,7 +593,20 @@ class AbstractVAEPipeline:
             List of training losses.
         val_loss_array : list
             List of validation losses.
+
+        Warns
+        -----
+        UserWarning
+            If ``training_config["checkpoint_training"]`` is on, which this
+            pipeline does not support.
         """
+        if self.training_config.get("checkpoint_training"):
+            warnings.warn(
+                "the VAE pipelines do not support checkpoint_training: no training "
+                "checkpoint is written, and a killed training cannot be continued",
+                UserWarning,
+                stacklevel=2,
+            )
 
         self.model.train(update_KL=True)
 
