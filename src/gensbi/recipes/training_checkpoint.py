@@ -1,0 +1,322 @@
+"""
+Training checkpoints: everything needed to continue a training.
+
+A training checkpoint is one orbax checkpoint per step under
+``<checkpoint_dir>/training/``, holding a set of named ``nnx.State`` items and a
+JSON ``progress`` dictionary. Since it is written in one atomic operation, its
+parts cannot belong to different steps. The step label is the number of weight
+updates completed.
+
+This module knows orbax and the folder layout, but nothing about a specific
+pipeline.
+"""
+
+import dataclasses
+import os
+from typing import Any, Callable, Optional
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import orbax.checkpoint as ocp
+from flax import nnx
+
+TRAINING_DIR = "training"
+PROGRESS_VERSION = 1
+
+#: Training-config values whose change between two jobs is worth a warning.
+COMPARED_KEYS = (
+    "nsteps",
+    "warmup_steps",
+    "decay_transition",
+    "max_lr",
+    "min_lr",
+    "ema_decay",
+    "multistep",
+    "val_every",
+    "val_error_ratio",
+    "early_stopping",
+)
+
+
+@dataclasses.dataclass
+class TrainState:
+    """
+    Everything the training loop carries from one iteration to the next.
+
+    Parameters
+    ----------
+    optimizer : nnx.Optimizer
+        Optimizer of the model.
+    ema_optimizer : nnx.Optimizer
+        Optimizer of the exponential moving average of the model.
+    rngs : nnx.Rngs
+        Random number generators of the training.
+    rng_val : jax.Array
+        Key used for every validation.
+    target : int
+        Number of weight updates at which this call of the training ends.
+    step : int, optional
+        Weight updates completed.
+    l_train : optional
+        Smoothed training loss.
+    min_val : optional
+        Lowest validation loss so far.
+    counter : int, optional
+        Early-stopping counter.
+    loss_array : list, optional
+        History of the training loss.
+    val_loss_array : list, optional
+        History of the validation loss.
+    best_state : nnx.State, optional
+        State of the model at its best validation.
+    best_state_ema : nnx.State, optional
+        State of the EMA model at its best validation.
+    stopped_early : bool, optional
+        Whether early stopping ended the training.
+    """
+
+    optimizer: nnx.Optimizer
+    ema_optimizer: nnx.Optimizer
+    rngs: nnx.Rngs
+    rng_val: jax.Array
+    target: int
+    step: int = 0
+    l_train: Any = None
+    min_val: Any = None
+    counter: int = 0
+    loss_array: list = dataclasses.field(default_factory=list)
+    val_loss_array: list = dataclasses.field(default_factory=list)
+    best_state: Optional[nnx.State] = None
+    best_state_ema: Optional[nnx.State] = None
+    stopped_early: bool = False
+
+    @property
+    def finished(self) -> bool:
+        """Whether there is nothing left to train in this call."""
+        return self.stopped_early or self.step >= self.target
+
+
+def _training_dir(checkpoint_dir) -> str:
+    # orbax only takes absolute paths
+    return os.path.join(os.path.abspath(checkpoint_dir), TRAINING_DIR)
+
+
+def _training_steps(checkpoint_dir) -> list:
+    """Steps of the finalized training checkpoints, oldest first."""
+    return sorted(ocp.utils.checkpoint_steps(_training_dir(checkpoint_dir)))
+
+
+def latest_training_step(checkpoint_dir) -> Optional[int]:
+    """
+    Step of the newest training checkpoint in ``checkpoint_dir``.
+
+    Only the folder names are looked at; the checkpoint is not opened, so it is
+    not guaranteed to be readable.
+
+    Parameters
+    ----------
+    checkpoint_dir : str or os.PathLike
+        Checkpoint directory of the training.
+
+    Returns
+    -------
+    int or None
+        Weight updates completed at the newest checkpoint, or None if there is
+        no training checkpoint.
+    """
+    steps = _training_steps(checkpoint_dir)
+    return steps[-1] if steps else None
+
+
+def open_training_manager(checkpoint_dir) -> ocp.CheckpointManager:
+    """
+    Open the manager that writes the training checkpoints.
+
+    The two newest checkpoints are kept, and temporary folders left by a killed
+    job are removed.
+
+    Parameters
+    ----------
+    checkpoint_dir : str or os.PathLike
+        Checkpoint directory of the training.
+
+    Returns
+    -------
+    ocp.CheckpointManager
+        The manager; the caller closes it.
+    """
+    return ocp.CheckpointManager(
+        _training_dir(checkpoint_dir),
+        options=ocp.CheckpointManagerOptions(
+            max_to_keep=2,
+            keep_checkpoints_without_metrics=True,
+            create=True,
+            cleanup_tmp_directories=True,
+        ),
+    )
+
+
+def write_training_checkpoint(
+    manager: ocp.CheckpointManager,
+    step: int,
+    states: dict,
+    progress: dict,
+) -> None:
+    """
+    Write one training checkpoint and wait until it is on disk.
+
+    Parameters
+    ----------
+    manager : ocp.CheckpointManager
+        Manager from :func:`open_training_manager`.
+    step : int
+        Weight updates completed.
+    states : dict of str to nnx.State
+        The items to save.
+    progress : dict
+        JSON-serializable bookkeeping; non-finite floats are allowed. The names
+        of the saved states are added to the stored copy under ``"items"``.
+
+    Raises
+    ------
+    RuntimeError
+        If orbax skipped the save, for example because a checkpoint with this or
+        a later step exists.
+    """
+    items = {name: ocp.args.StandardSave(state) for name, state in states.items()}
+    items["progress"] = ocp.args.JsonSave({**progress, "items": sorted(states)})
+    saved = manager.save(step, args=ocp.args.Composite(**items))
+    manager.wait_until_finished()
+    if not saved:
+        raise RuntimeError(
+            f"orbax skipped the training checkpoint at step {step} in "
+            f"{manager.directory} (latest step there: {manager.latest_step()})"
+        )
+
+
+def read_training_checkpoint(
+    checkpoint_dir,
+    templates: dict,
+    *,
+    optional: Optional[dict] = None,
+    step: Optional[int] = None,
+    log: Callable = print,
+) -> tuple:
+    """
+    Read the newest readable training checkpoint.
+
+    Nothing on disk is created or changed, and the states are not cast.
+
+    Parameters
+    ----------
+    checkpoint_dir : str or os.PathLike
+        Checkpoint directory of the training.
+    templates : dict of str to nnx.State
+        The items to read, each with a state of the structure to restore into.
+    optional : dict of str to nnx.State, optional
+        Templates of items that a checkpoint may or may not hold. One that was
+        saved must be readable; one that was not saved is left out of the result.
+    step : int, optional
+        Read this step only. By default the steps are tried from the newest down.
+    log : callable, optional
+        Called with a message for every step that cannot be read.
+
+    Returns
+    -------
+    step : int
+        The step that was read.
+    states : dict of str to nnx.State
+        The restored items.
+    progress : dict
+        The stored bookkeeping.
+    damaged : list of int
+        Steps newer than ``step`` that could not be read, newest first.
+
+    Raises
+    ------
+    FileNotFoundError
+        If there is no training checkpoint, or none at ``step``.
+    ValueError
+        If no checkpoint can be read with these templates.
+    """
+    folder = _training_dir(checkpoint_dir)
+    steps = _training_steps(checkpoint_dir)
+    if not steps:
+        raise FileNotFoundError(f"no training checkpoints found under {folder}")
+    if step is not None:
+        if step not in steps:
+            raise FileNotFoundError(
+                f"no training checkpoint at step {step} under {folder}; "
+                f"steps there: {steps}"
+            )
+        steps = [step]
+
+    optional = optional or {}
+    unreadable = []
+    error = None
+    with ocp.CheckpointManager(
+        folder, options=ocp.CheckpointManagerOptions(read_only=True)
+    ) as manager:
+        for candidate in reversed(steps):
+            try:
+                progress = manager.restore(
+                    candidate,
+                    args=ocp.args.Composite(progress=ocp.args.JsonRestore()),
+                )["progress"]
+                wanted = dict(templates)
+                wanted.update(
+                    (name, template)
+                    for name, template in optional.items()
+                    if name in progress["items"]
+                )
+                restored = manager.restore(
+                    candidate,
+                    args=ocp.args.Composite(
+                        **{
+                            name: ocp.args.StandardRestore(item=template)
+                            for name, template in wanted.items()
+                        }
+                    ),
+                )
+            except Exception as exc:  # orbax has no common error for a bad item
+                log(
+                    f"could not read the training checkpoint at step {candidate} "
+                    f"under {folder}: {exc}"
+                )
+                unreadable.append(candidate)
+                error = exc
+                continue
+            states = {name: restored[name] for name in wanted}
+            return candidate, states, progress, unreadable
+
+    raise ValueError(
+        f"no training checkpoint under {folder} can be read (tried steps "
+        f"{unreadable}). Either the files are damaged, or the model, the "
+        "optimizer or the random-number streams (rngs) differ from those that "
+        "wrote them. To keep the trained weights, load them with "
+        "restore_intermediate() and train in another checkpoint_dir."
+    ) from error
+
+
+def batch_fingerprint(batch) -> list:
+    """
+    Cheap summary of a batch, to notice that the data changed.
+
+    Parameters
+    ----------
+    batch : pytree
+        A batch of data. Leaves that are not numeric arrays are ignored.
+
+    Returns
+    -------
+    list
+        ``[shape, sum]`` of every numeric array, JSON-serializable.
+    """
+    # float64 on the host: a float32 sum on the device may differ between
+    # machines by more than a change in the data
+    return [
+        [list(leaf.shape), float(np.sum(np.asarray(leaf), dtype=np.float64))]
+        for leaf in jax.tree_util.tree_leaves(batch)
+        if hasattr(leaf, "dtype") and jnp.issubdtype(leaf.dtype, jnp.number)
+    ]

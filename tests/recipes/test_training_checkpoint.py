@@ -1,0 +1,266 @@
+"""Tests for reading and writing training checkpoints."""
+
+import os
+
+os.environ["JAX_PLATFORMS"] = "cpu"
+
+import json
+import math
+import shutil
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import optax
+import pytest
+from flax import nnx
+
+from gensbi.recipes.training_checkpoint import (
+    TRAINING_DIR,
+    TrainState,
+    batch_fingerprint,
+    latest_training_step,
+    open_training_manager,
+    read_training_checkpoint,
+    write_training_checkpoint,
+)
+
+
+def _toy(seed, multistep=2):
+    """A small model, its optimizer and a function doing one gradient step."""
+    model = nnx.Linear(3, 2, rngs=nnx.Rngs(seed))
+    tx = optax.adamw(optax.cosine_decay_schedule(1e-2, 100))
+    if multistep > 1:
+        tx = optax.MultiSteps(tx, multistep)
+    optimizer = nnx.Optimizer(model, tx, wrt=nnx.Param)
+
+    def train_step(rngs):
+        x = jax.random.normal(rngs.train_step(), (8, 3))
+        grads = nnx.grad(lambda m: jnp.mean((m(x) - 1.0) ** 2))(model)
+        optimizer.update(model, grads)
+
+    return model, optimizer, train_step
+
+
+def _states(model, optimizer, rngs):
+    return {
+        "model": nnx.state(model),
+        "optimizer": nnx.state(optimizer),
+        "rngs": nnx.state(rngs),
+    }
+
+
+def _write(path, *steps, **progress):
+    """One checkpoint of the same toy states at each of ``steps``."""
+    model, optimizer, _ = _toy(0)
+    states = _states(model, optimizer, nnx.Rngs(1, train_step=2))
+    with open_training_manager(path) as manager:
+        for step in steps:
+            write_training_checkpoint(manager, step, states, {"step": step, **progress})
+
+
+def _steps_on_disk(path):
+    return sorted(int(d) for d in os.listdir(path / TRAINING_DIR) if d.isdigit())
+
+
+def _quiet(message):
+    pass
+
+
+def test_round_trip_continues_identically(tmp_path):
+    model, optimizer, train_step = _toy(0)
+    rngs = nnx.Rngs(1, train_step=2)
+    for _ in range(3):  # ends in the middle of an accumulation
+        train_step(rngs)
+    with open_training_manager(tmp_path) as manager:
+        write_training_checkpoint(
+            manager, 1, _states(model, optimizer, rngs), {"step": 1}
+        )
+
+    other_model, other_optimizer, other_step = _toy(5)
+    other_rngs = nnx.Rngs(7, train_step=8)
+    step, states, _, damaged = read_training_checkpoint(
+        tmp_path, _states(other_model, other_optimizer, other_rngs)
+    )
+    assert step == 1 and damaged == []
+    nnx.update(other_model, states["model"])
+    nnx.update(other_optimizer, states["optimizer"])
+    nnx.update(other_rngs, states["rngs"])
+
+    for _ in range(3):
+        train_step(rngs)
+        other_step(other_rngs)
+
+    np.testing.assert_array_equal(model.kernel[...], other_model.kernel[...])
+    np.testing.assert_array_equal(model.bias[...], other_model.bias[...])
+    assert int(optimizer.step[...]) == int(other_optimizer.step[...]) == 6
+    np.testing.assert_array_equal(
+        jax.random.key_data(rngs.train_step()),
+        jax.random.key_data(other_rngs.train_step()),
+    )
+
+
+def test_reading_only_the_weights(tmp_path):
+    _write(tmp_path, 3)
+    fresh = _toy(5)[0]
+    step, states, progress, damaged = read_training_checkpoint(
+        tmp_path, {"model": nnx.state(fresh)}
+    )
+    assert set(states) == {"model"} and progress["step"] == 3 and damaged == []
+    assert step == 3
+    np.testing.assert_array_equal(states["model"]["kernel"][...], _toy(0)[0].kernel[...])
+
+
+def test_progress_keeps_non_finite_floats(tmp_path):
+    progress = {"step": 1, "min_val": float("inf"), "l_train": float("nan")}
+    given = dict(progress)
+    with open_training_manager(tmp_path) as manager:
+        write_training_checkpoint(
+            manager, 1, {"model": nnx.state(_toy(0)[0])}, progress
+        )
+    assert progress.keys() == given.keys()  # the caller's dict is left alone
+    _, _, read, _ = read_training_checkpoint(
+        tmp_path, {"model": nnx.state(_toy(5)[0])}
+    )
+    assert read["min_val"] == float("inf")
+    assert math.isnan(read["l_train"])
+    assert read["items"] == ["model"]
+
+
+def _write_without_then_with_best(path):
+    """Step 2 holds only the model, step 4 also the best weights."""
+    with open_training_manager(path) as manager:
+        model = nnx.state(_toy(0)[0])
+        write_training_checkpoint(manager, 2, {"model": model}, {"step": 2})
+        write_training_checkpoint(
+            manager, 4, {"model": model, "best_model": model}, {"step": 4}
+        )
+
+
+def _read_with_optional_best(path, **kwargs):
+    template = nnx.state(_toy(5)[0])
+    return read_training_checkpoint(
+        path,
+        {"model": template},
+        optional={"best_model": template},
+        log=_quiet,
+        **kwargs,
+    )
+
+
+def test_optional_item_is_read_when_present(tmp_path):
+    _write_without_then_with_best(tmp_path)
+    step, states, _, damaged = _read_with_optional_best(tmp_path)
+    assert step == 4 and set(states) == {"model", "best_model"} and damaged == []
+
+
+def test_optional_item_that_was_not_saved_is_absent(tmp_path):
+    _write_without_then_with_best(tmp_path)
+    step, states, _, damaged = _read_with_optional_best(tmp_path, step=2)
+    assert step == 2 and set(states) == {"model"} and damaged == []
+
+
+def test_optional_item_that_was_saved_but_is_gone_is_damage(tmp_path):
+    _write_without_then_with_best(tmp_path)
+    shutil.rmtree(tmp_path / TRAINING_DIR / "4" / "best_model")
+    step, states, _, damaged = _read_with_optional_best(tmp_path)
+    assert step == 2 and set(states) == {"model"} and damaged == [4]
+
+
+def test_latest_step(tmp_path):
+    assert latest_training_step(tmp_path) is None
+    assert not (tmp_path / TRAINING_DIR).exists()
+    _write(tmp_path, 2, 4)
+    (tmp_path / TRAINING_DIR / "9.orbax-checkpoint-tmp-1").mkdir()
+    assert latest_training_step(tmp_path) == 4
+
+
+def test_two_checkpoints_are_kept(tmp_path):
+    _write(tmp_path, 2, 4, 6)
+    assert _steps_on_disk(tmp_path) == [4, 6]
+
+
+def test_damaged_newest_falls_back(tmp_path):
+    _write(tmp_path, 2, 4)
+    shutil.rmtree(tmp_path / TRAINING_DIR / "4" / "optimizer")
+    leftover = tmp_path / TRAINING_DIR / "9.orbax-checkpoint-tmp-1"
+    leftover.mkdir()
+    model, optimizer, _ = _toy(5)
+    messages = []
+    step, _, progress, damaged = read_training_checkpoint(
+        tmp_path,
+        _states(model, optimizer, nnx.Rngs(0, train_step=0)),
+        log=messages.append,
+    )
+    assert (step, damaged) == (2, [4]) and progress["step"] == 2
+    # reading removes neither the damaged step nor what a killed job left
+    assert (tmp_path / TRAINING_DIR / "4").exists() and leftover.exists()
+    assert len(messages) == 1 and "4" in messages[0]
+
+
+def test_nothing_readable_raises_and_deletes_nothing(tmp_path):
+    _write(tmp_path, 2, 4)
+    model, optimizer, _ = _toy(5, multistep=1)
+    with pytest.raises(ValueError, match="restore_intermediate") as error:
+        read_training_checkpoint(
+            tmp_path,
+            _states(model, optimizer, nnx.Rngs(0, train_step=0)),
+            log=_quiet,
+        )
+    assert "rngs" in str(error.value)
+    assert error.value.__cause__ is not None
+    assert _steps_on_disk(tmp_path) == [2, 4]
+
+
+def test_no_checkpoint_raises_file_not_found(tmp_path):
+    templates = {"model": nnx.state(_toy(0)[0])}
+    with pytest.raises(FileNotFoundError):
+        read_training_checkpoint(tmp_path, templates)
+    assert not (tmp_path / TRAINING_DIR).exists()
+
+
+def test_missing_step_raises_and_names_the_steps_there(tmp_path):
+    _write(tmp_path, 2, 4)
+    templates = {"model": nnx.state(_toy(0)[0])}
+    with pytest.raises(FileNotFoundError, match=r"step 3 .*\[2, 4\]"):
+        read_training_checkpoint(tmp_path, templates, step=3)
+
+
+def test_relative_checkpoint_dir(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _write("run", 2)
+    step, _, _, _ = read_training_checkpoint(
+        "run", {"model": nnx.state(_toy(5)[0])}
+    )
+    assert step == latest_training_step("run") == 2
+
+
+def test_write_raises_when_orbax_skips(tmp_path):
+    _write(tmp_path, 4)
+    with pytest.raises(RuntimeError, match="step 2"):
+        _write(tmp_path, 2)
+    assert _steps_on_disk(tmp_path) == [4]
+
+
+def test_train_state_finished():
+    model, optimizer, _ = _toy(0)
+
+    def state(**kwargs):
+        rngs = nnx.Rngs(0)
+        return TrainState(optimizer, optimizer, rngs, rngs.val_step(), 10, **kwargs)
+
+    assert not state(step=9).finished
+    assert state(step=10).finished
+    assert state(step=3, stopped_early=True).finished
+    # the histories must not be shared between states
+    assert state().loss_array is not state().loss_array
+
+
+def test_batch_fingerprint():
+    batch = (np.arange(6.0).reshape(2, 3), jnp.ones((4,), jnp.float32), "name")
+    fingerprint = batch_fingerprint(batch)
+    assert json.loads(json.dumps(fingerprint)) == fingerprint
+    assert fingerprint == [[[2, 3], 15.0], [[4], 4.0]]
+    assert batch_fingerprint((batch[0] + 1, batch[1], "name")) != fingerprint
+    half = jnp.full((3,), 0.5, jnp.bfloat16)
+    assert batch_fingerprint(half) == [[[3], 1.5]]
