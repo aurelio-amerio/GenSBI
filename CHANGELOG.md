@@ -10,6 +10,57 @@ The changelog starts at 0.5.0. Breaking changes from earlier releases that
 still bite code written against the first tutorials are collected in
 [Migration notes](#migration-notes).
 
+## [Unreleased]
+
+### Breaking
+
+- Step counts are weight updates. This changes runs with `multistep > 1` only.
+  - `nsteps` and `val_every` in a dict `training_config`, and
+    `train(nsteps=...)`, used to count mini-batches. The same numbers now give
+    `multistep` times more mini-batches, and `multistep` times more
+    mini-batches between validations.
+  - `save_every`, in dict and YAML configs, used to count mini-batches.
+    Intermediate (`wip`) checkpoints are now `multistep` times further apart,
+    and their labels, which `restore_intermediate(step=...)` takes, are
+    weight-update indices.
+  - YAML configs keep the same run length and validation frequency.
+    `parse_training_config` (also the VAE one) no longer multiplies `nsteps`
+    and `val_every` by `multistep`, so `training_config` holds the values as
+    written.
+  - The experimental VAE pipeline evaluates its KL schedule
+    (`_get_kl_schedule`) at the weight-update index.
+
+### Changed
+
+- TARP (`run_tarp`): the bounds used for rescaling and for the default
+  reference points now cover the truths and the posterior samples together, so
+  numbers shift slightly.
+- TARP: a parameter whose truth is constant over the test set is left out of
+  the distance, with a `UserWarning`. `run_tarp` raises a `ValueError` if every
+  parameter is constant, which includes a test set of a single case.
+- TARP: `run_tarp` warns when the truths of a parameter span less than the
+  typical posterior width. The result is not changed.
+- `get_tarp_references` takes an optional `posterior_samples`; if given, the
+  box the references are drawn from covers them too.
+
+### Fixed
+
+- The learning rate schedule was stretched by `multistep` ([#59]): warm-up
+  ended `multistep` times too late, and with the default `decay_transition`
+  the cosine decay was never reached.
+- With `multistep > 1` the EMA was updated on the first mini-batch of each
+  group, so it lagged by one weight update and never saw the last one.
+- Early stopping restored the latest weights instead of those with the best
+  validation loss.
+- Building a pipeline no longer creates `checkpoint_dir` ([#58]). It is created
+  when something is first saved.
+- TARP could be decided by a parameter that never varies in the test set
+  ([#60]).
+
+[#58]: https://github.com/aurelio-amerio/GenSBI/issues/58
+[#59]: https://github.com/aurelio-amerio/GenSBI/issues/59
+[#60]: https://github.com/aurelio-amerio/GenSBI/issues/60
+
 ## [0.5.4] - 2026-11-24
 
 ### Added

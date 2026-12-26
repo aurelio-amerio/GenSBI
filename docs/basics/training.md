@@ -54,9 +54,9 @@ The default training pipelines (e.g., `Flux1FlowPipeline`, `SimformerFlowPipelin
 For advanced use cases, you can use the unified pipelines (`ConditionalPipeline`, `JointPipeline`, `UnconditionalPipeline`) with any custom model and generative method. See [Custom Models](/advanced/custom_models).
 
 - **State Management**: Uses **Flax NNX** for managing model parameters and optimizer states.
-- **Steps vs. Epochs**: Training runs for a fixed number of steps (`nsteps`), not epochs. This is common in generative modeling where datasets (like simulation outputs) might be effectively infinite.
+- **Steps vs. Epochs**: Training runs for a fixed number of weight updates (`nsteps`), not epochs. This is common in generative modeling where datasets (like simulation outputs) might be effectively infinite.
 - **EMA (Exponential Moving Average)**: The pipeline maintains a shadow copy of the model weights using EMA. This version is smoother and often yields better generation results. It is saved in a separate `checkpoints/ema` folder.
-- **Early Stopping**: Validation runs every `val_every` steps. If the validation loss stops improving or diverges significantly from training loss (controlled by `val_error_ratio`), training stops early.
+- **Early Stopping**: Validation runs every `val_every` weight updates. If the validation loss is above `val_error_ratio` times the best validation loss at 11 validations in a row, training stops early and the weights (model and EMA) with the best validation loss are restored.
 - **Checkpointing**: Models are automatically saved to the `checkpoints` directory. Both the latest training state and the EMA state are preserved. To share a trained model as a single file, see [Sampling from a Weights File](/basics/inference).
 
 ## Data Preprocessing
@@ -198,15 +198,28 @@ These are the standard hyperparameters available in `AbstractPipeline`:
 
 | Key              | Default         | Description                                                  |
 | ---------------- | --------------- | ------------------------------------------------------------ |
-| `nsteps`      | `30,000`        | Total number of training steps.                              |
-| `max_lr`         | `1e-3`          | Maximum learning rate.                                       |
-| `patience`       | `10`            | Steps to wait for improvement before reducing LR (via `reduce_on_plateau`). |
-| `multistep`      | `1`             | **Gradient Accumulation**. Accumulates gradients over $N$ steps before updating weights. |
+| `nsteps`         | `50,000`        | Length of the training run.                                  |
+| `max_lr`         | `1e-4`          | Maximum learning rate.                                       |
+| `warmup_steps`   | `500`           | Length of the linear learning rate warm-up.                  |
+| `decay_transition` | `0.80`        | Point where the cosine learning rate decay starts.           |
+| `multistep`      | `1`             | **Gradient Accumulation**. Averages gradients over $N$ mini-batches for each weight update. |
 | `ema_decay`      | `0.999`         | Decay rate for the Exponential Moving Average.               |
-| `val_every`      | `100`           | How frequently (in steps) to run validation.                 |
+| `val_every`      | `100`           | How often to run validation.                                 |
+| `save_every`     | unset (off)     | How often to save an intermediate checkpoint under `checkpoint_dir/wip`. |
 | `early_stopping` | `True`          | Whether to enable early stopping.                            |
 | `val_error_ratio` | `1.3`          | Threshold ratio of validation loss to best validation loss for incrementing the early-stopping counter. |
-| `checkpoint_dir` | `./checkpoints` | Directory to save model states.                              |
+| `checkpoint_dir` | `./checkpoints` | Directory to save model states. Created when something is first saved. |
+
+The step counts have these units, the same in a `training_config` dictionary and in a YAML config:
+
+- `nsteps` (also `train(nsteps=...)`): weight updates.
+- `warmup_steps`: weight updates.
+- `val_every`: weight updates.
+- `save_every`: weight updates. Intermediate checkpoints are labelled with the weight-update index.
+- `decay_transition`: fraction of `nsteps`.
+- `multistep`: mini-batches per weight update.
+
+The learning rate schedule always follows `training_config["nsteps"]`, also when `train(nsteps=...)` is given a different value.
 
 ### Modifying the Configuration
 
@@ -269,6 +282,8 @@ For example, if your GPU fits a batch of 128:
 - Set `training_config["multistep"] = 8`.
 - **Effective Batch Size** = $128 \times 8 = 1024$.
 
+Nothing else in the config needs changing. `nsteps`, `warmup_steps`, `val_every` and `save_every` count weight updates, so `multistep=8` gives the same number of weight updates and the same learning rate schedule on 8 times the data. The loop draws `nsteps * multistep` mini-batches from the training loader, and the progress bar counts mini-batches.
+
 ## Multi-device Training
 
 GenSBI can train and sample on several devices (GPUs, TPUs, or simulated CPU devices) by passing a mesh to the pipeline. With `mesh=None` (the default) nothing changes.
@@ -318,7 +333,8 @@ class CustomFluxPipeline(Flux1FlowPipeline):
         """
         # Retrieve config values
         lr = self.training_config["max_lr"]
-        steps = self.training_config["nsteps"]
+        steps = self.training_config["nsteps"]  # weight updates
+        multistep = self.training_config["multistep"]
         
         # Example: Linear decay schedule
         schedule = optax.linear_schedule(
@@ -329,6 +345,10 @@ class CustomFluxPipeline(Flux1FlowPipeline):
         
         # Use AdamW with the schedule
         opt = optax.adamw(learning_rate=schedule, weight_decay=1e-4)
+
+        # Keep gradient accumulation: the schedule then advances once per weight update
+        if multistep > 1:
+            opt = optax.MultiSteps(opt, multistep)
         
         # Return nnx.Optimizer wrapping the model
         return nnx.Optimizer(self.model, opt, wrt=nnx.Param)
@@ -336,34 +356,59 @@ class CustomFluxPipeline(Flux1FlowPipeline):
 
 ### Writing a New Training Loop
 
-If you need to change how batches are processed or add custom logging, override the `train` method.
+If you need to change how batches are processed or add custom logging, override the `train` method. The code below is the loop of `AbstractPipeline.train`, with some comments shortened.
+
+The step counts are weight updates, while `j` counts mini-batches, so validation, EMA updates and intermediate checkpoints run only on the last mini-batch of each group of `multistep`. Keep the best weights with `_snapshot_state`: `nnx.state(self.model)` alone returns the live variables, which keep changing as the model trains.
 
 ```python
+import os
+import shutil
+from typing import Optional, Tuple
+
+import orbax.checkpoint as ocp
+from flax import nnx
+from tqdm import tqdm
+
+from gensbi.recipes.pipeline import _snapshot_state, ema_step
+from gensbi.recipes.utils import get_colored_value
+from gensbi.sharding import mesh_context
+
 def train(
     self, rngs: nnx.Rngs, nsteps: Optional[int] = None, save_model=True
 ) -> Tuple[list, list]:
     """
     Run the training loop for the model.
     """
-    # Initialize optimizers
+    if self.train_dataset_iter is None or self.val_dataset_iter is None:
+        raise ValueError(
+            "train() needs data loaders, but this pipeline was built with "
+            "train_dataset=None or val_dataset=None (inference only)."
+        )
+
     optimizer = self._get_optimizer()
     ema_optimizer = self._get_ema_optimizer()
+    if self.mesh is not None:
+        # Optimizer state normally inherits the parameters' placement
+        # (optax zeros_like); this catches transforms that allocate with
+        # jnp.zeros(shape) instead.
+        self._shard(optimizer)
+        self._shard(ema_optimizer)
 
-    # Save initial state for best model tracking
-    best_state = nnx.state(self.model)
-    best_state_ema = nnx.state(self.ema_model)
+    best_state = _snapshot_state(self.model)
+    best_state_ema = _snapshot_state(self.ema_model)
 
     loss_fn = self.get_loss_fn()
-    
-    # JIT compile steps
+
     train_step = self.get_train_step_fn(loss_fn)
     val_step = self.get_val_step_fn(loss_fn)
 
-    # Initial validation check
-    batch_val = next(self.val_dataset_iter)
-    min_val = val_step(self.model, batch_val, rngs.val_step())
+    rng_val = rngs.val_step()
+    batch_val = self._prepare_batch(next(self.val_dataset_iter), "validation")
+    # Same mesh context as the loop below, so val_step compiles once.
+    with mesh_context(self.mesh):
+        min_val = val_step(self.model, batch_val, rng_val)
 
-    val_error_ratio = 1.1
+    val_error_ratio = self.training_config.get("val_error_ratio", 1.3)
     counter = 0
     cmax = 10
 
@@ -371,6 +416,7 @@ def train(
     val_loss_array = []
 
     self.model.train()
+    self.ema_model.train()
 
     if nsteps is None:
         nsteps = self.training_config["nsteps"]
@@ -379,67 +425,112 @@ def train(
 
     experiment_id = self.training_config["experiment_id"]
 
-    pbar = tqdm(range(nsteps))
-    l_train = None
+    # Periodic intermediate checkpoints, in `wip` / `wip_ema` (off by default)
+    save_every = self.training_config.get("save_every") or 0
+    intermediate_manager = None
+    intermediate_manager_ema = None
+    if save_every:
+        wip_dir = os.path.join(self.training_config["checkpoint_dir"], "wip")
+        wip_dir_ema = os.path.join(self.training_config["checkpoint_dir"], "wip_ema")
 
-    for j in pbar:
-        # Check early stopping conditions
-        if counter > cmax and early_stopping:
-            print("Early stopping")
-            # Restore best state
-            graphdef = nnx.graphdef(self.model)
-            self.model = nnx.merge(graphdef, best_state)
-            self.ema_model = nnx.merge(graphdef, best_state_ema)
-            break
-
-        batch = next(self.train_dataset_iter)
-
-        # Optimization step
-        loss = train_step(
-            self.model, optimizer, batch, rngs.train_step()
+        # Clear intermediates left by an earlier attempt
+        stale_steps = (
+            [d for d in os.listdir(wip_dir) if d.isdigit()]
+            if os.path.isdir(wip_dir) else []
         )
-        
-        # EMA Update
-        if j % self.training_config["multistep"] == 0:
-            ema_step(self.ema_model, self.model, ema_optimizer)
-
-        # Smoothing loss for display
-        if j == 0:
-            l_train = loss
-        else:
-            l_train = 0.9 * l_train + 0.1 * loss
-
-        # Validation Loop
-        if j > 0 and j % val_every == 0:
-            batch_val = next(self.val_dataset_iter)
-            l_val = val_step(self.model, batch_val, rngs.val_step())
-
-            # Divergence check
-            ratio = l_val / l_train
-            if ratio > val_error_ratio:
-                counter += 1
-            else:
-                counter = 0
-
-            pbar.set_postfix(
-                loss=f"{l_train:.4f}",
-                ratio=f"{ratio:.4f}",
-                counter=counter,
-                val_loss=f"{l_val:.4f}",
+        if stale_steps:
+            shutil.rmtree(wip_dir)
+            if os.path.isdir(wip_dir_ema):
+                shutil.rmtree(wip_dir_ema)
+            tqdm.write(
+                f"clearing {len(stale_steps)} stale intermediate "
+                "checkpoints from a previous attempt"
             )
-            loss_array.append(l_train)
-            val_loss_array.append(l_val)
 
-            # Keep track of best model
-            if l_val < min_val:
-                min_val = l_val
-                best_state = nnx.state(self.model)
-                best_state_ema = nnx.state(self.ema_model)
+        os.makedirs(wip_dir, exist_ok=True)
+        os.makedirs(wip_dir_ema, exist_ok=True)
+        intermediate_manager = ocp.CheckpointManager(
+            wip_dir,
+            options=ocp.CheckpointManagerOptions(
+                max_to_keep=2,
+                keep_checkpoints_without_metrics=True,
+                create=True,
+            ),
+        )
+        intermediate_manager_ema = ocp.CheckpointManager(
+            wip_dir_ema,
+            options=ocp.CheckpointManagerOptions(
+                max_to_keep=2,
+                keep_checkpoints_without_metrics=True,
+                create=True,
+            ),
+        )
 
-            l_val = 0
-            l_train = 0
+    multistep = self.training_config["multistep"]
+    pbar = tqdm(range(nsteps * multistep))  # counts mini-batches
+    l_train = None
+    ratio = 0  # initialize ratio
+    l_val = min_val  # initialize l_val
+
+    try:
+        # The loop runs under the mesh (jax.set_mesh) so sharding
+        # constraints inside jitted steps resolve; a no-op without one.
+        with mesh_context(self.mesh):
+            for j in pbar:
+                u = j // multistep  # weight update this iteration belongs to
+                end_of_group = (j + 1) % multistep == 0  # the update is applied now
+
+                if counter > cmax and early_stopping:
+                    print("Early stopping")
+                    self._restore_best_state(best_state, best_state_ema)
+                    break
+
+                batch = self._prepare_batch(next(self.train_dataset_iter), "train")
+
+                loss = train_step(self.model, optimizer, batch, rngs.train_step())
+                # update the parameters ema
+                if end_of_group:
+                    ema_step(self.ema_model, self.model, ema_optimizer)
+
+                decay = 0.99
+
+                if j == 0:
+                    l_train = loss
+                else:
+                    l_train = decay * l_train + (1 - decay) * loss
+
+                if end_of_group and u > 0 and u % val_every == 0:
+                    l_val, ratio, min_val, best_state, best_state_ema, counter = (
+                        self._run_validation(
+                            val_step, batch_val, rng_val, min_val,
+                            best_state, best_state_ema, counter, val_error_ratio,
+                            loss_array, val_loss_array, l_train,
+                        )
+                    )
+
+                if end_of_group and save_every and u > 0 and u % save_every == 0:
+                    self._save_intermediate_checkpoint(
+                        intermediate_manager, intermediate_manager_ema, u
+                    )
+
+                # print stats
+                if j > 0 and j % 10 == 0:
+                    pbar.set_postfix(
+                        loss=f"{l_train:.4f}",
+                        ratio=get_colored_value(ratio, thresholds=(1.1, 1.3)),
+                        counter=counter,
+                        val_loss=f"{l_val:.4f}",
+                    )
+    finally:
+        # Runs on normal completion, early-stopping break, and any
+        # exception raised out of the loop, so a long-lived manager is
+        # never left open (and its writer thread pending) on a crash.
+        if intermediate_manager is not None:
+            intermediate_manager.close()
+            intermediate_manager_ema.close()
 
     self.model.eval()
+    self.ema_model.eval()
 
     if save_model:
         self.save_model(experiment_id)
