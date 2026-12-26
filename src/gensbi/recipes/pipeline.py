@@ -39,7 +39,6 @@ from gensbi import __version__
 from gensbi.recipes.training_checkpoint import (
     COMPARED_KEYS,
     PROGRESS_VERSION,
-    TRAINING_DIR,
     LoadedCheckpoint,
     TrainState,
     batch_fingerprint,
@@ -51,6 +50,7 @@ from gensbi.recipes.training_checkpoint import (
     move_training_steps_aside,
     open_training_manager,
     read_training_checkpoint,
+    training_dir,
     write_training_checkpoint,
 )
 from gensbi.utils.misc import get_colored_value
@@ -153,6 +153,15 @@ def _uncommitted(leaf):
             _uncommitted(jax.random.key_data(leaf)), impl=jax.random.key_impl(leaf)
         )
     return jnp.asarray(jax.device_get(leaf))
+
+
+def _is_weights_checkpoint(folder) -> bool:
+    """Whether ``folder`` is itself a checkpoint of :class:`AbstractPipeline` weights.
+
+    Tells a step folder from the folder of an ``experiment_id``, which holds
+    step folders: both are named by a number.
+    """
+    return os.path.isdir(os.path.join(folder, "state"))
 
 
 class ModelEMA(nnx.Optimizer):
@@ -802,64 +811,101 @@ class AbstractPipeline(abc.ABC):
         """
         Save model and EMA model checkpoints.
 
+        An existing checkpoint is never overwritten. The ids can be saved in any
+        order.
+
         Parameters
         ----------
-        experiment_id : str, optional
+        experiment_id : int, optional
             Experiment identifier. If None, uses training_config value.
+
+        Warns
+        -----
+        UserWarning
+            If ``checkpoint_dir`` or its ``ema`` folder already holds a
+            checkpoint with this id. Nothing is saved then, as a new model next
+            to an old EMA model would be a mixture of two trainings.
         """
         if experiment_id is None:
             experiment_id = self.training_config["experiment_id"]
 
+        missing = self._missing_final_checkpoints(experiment_id)
+        if len(missing) < 2:
+            checkpoint_dir = self.training_config["checkpoint_dir"]
+            warnings.warn(
+                f"{checkpoint_dir} already holds a final checkpoint of "
+                f"experiment_id={experiment_id}: it is kept, and this model is not "
+                "saved. Call save_model with another experiment_id, or remove the "
+                f"old checkpoint ({experiment_id}/ and ema/{experiment_id}/) and "
+                "call it again.",
+                UserWarning,
+                stacklevel=2,
+            )
+            return
+        self._write_final_checkpoints(missing, experiment_id)
+
+    def _missing_final_checkpoints(self, experiment_id) -> dict:
+        """The final checkpoints that do not exist under ``experiment_id``.
+
+        Parameters
+        ----------
+        experiment_id : int
+            Experiment identifier.
+
+        Returns
+        -------
+        dict of str to nnx.Module
+            For each of ``checkpoint_dir`` and its ``ema`` folder without this
+            id, the model that belongs there.
+        """
         checkpoint_dir = self.training_config["checkpoint_dir"]
-        checkpoint_dir_ema = os.path.join(self.training_config["checkpoint_dir"], "ema")
+        models = {
+            checkpoint_dir: self.model,
+            os.path.join(checkpoint_dir, "ema"): self.ema_model,
+        }
+        return {
+            folder: model
+            for folder, model in models.items()
+            if int(experiment_id) not in checkpoint_steps(folder)
+        }
 
-        os.makedirs(checkpoint_dir, exist_ok=True)
-        os.makedirs(checkpoint_dir_ema, exist_ok=True)
+    def _write_final_checkpoints(self, models: dict, experiment_id) -> None:
+        """Write final checkpoints that do not exist yet.
 
-        # Save the model
-        checkpoint_manager = ocp.CheckpointManager(
-            checkpoint_dir,
-            options=ocp.CheckpointManagerOptions(
-                max_to_keep=None,
-                keep_checkpoints_without_metrics=True,
-                create=True,
-            ),
-        )
-        _, state = nnx.split(self.model)
-        checkpoint_manager.save(
-            experiment_id,
-            args=ocp.args.Composite(state=ocp.args.StandardSave(state)),
-        )
-        checkpoint_manager.close()
-
-        # now we create the ema model and save it
-        _, ema_state = nnx.split(self.ema_model)
-
-        # save the ema model
-        checkpoint_manager_ema = ocp.CheckpointManager(
-            checkpoint_dir_ema,
-            options=ocp.CheckpointManagerOptions(
-                max_to_keep=None,
-                keep_checkpoints_without_metrics=True,
-                create=True,
-            ),
-        )
-
-        checkpoint_manager_ema.save(
-            experiment_id,
-            args=ocp.args.Composite(state=ocp.args.StandardSave(ema_state)),
-        )
-
-        checkpoint_manager_ema.close()
+        Parameters
+        ----------
+        models : dict of str to nnx.Module
+            Result of :meth:`_missing_final_checkpoints`.
+        experiment_id : int
+            Experiment identifier.
+        """
+        for folder, model in models.items():
+            os.makedirs(folder, exist_ok=True)
+            manager = ocp.CheckpointManager(
+                folder,
+                options=ocp.CheckpointManagerOptions(
+                    max_to_keep=None,
+                    keep_checkpoints_without_metrics=True,
+                    create=True,
+                ),
+            )
+            _, state = nnx.split(model)
+            # The id is a label, not a step: without force, orbax skips one that
+            # is below the highest in the folder.
+            manager.save(
+                experiment_id,
+                args=ocp.args.Composite(state=ocp.args.StandardSave(state)),
+                force=True,
+            )
+            manager.close()
 
         print("Saved model to checkpoint")
-        return
 
     def _save_intermediate_checkpoint(self, checkpoint_manager, checkpoint_manager_ema, step):
         """Save an intermediate (mid-training) model + EMA checkpoint.
 
-        Distinct from :meth:`save_model`: writes to the ``wip``/``wip_ema``
-        subdirectories (never the final-checkpoint path/step key) so a
+        Distinct from :meth:`save_model`: writes to ``wip/<experiment_id>`` and
+        ``wip_ema/<experiment_id>`` (never the final-checkpoint path/step key) so a
         wall-time kill mid-save can never corrupt or shadow the final
         checkpoint that eval restores. ``checkpoint_manager`` /
         ``checkpoint_manager_ema`` are long-lived managers (``max_to_keep``
@@ -871,8 +917,8 @@ class AbstractPipeline(abc.ABC):
         orbax's ``should_save(step)`` says no -- e.g. ``step`` is not past
         the manager's last-seen step, which would otherwise silently no-op
         every save on a resubmission into a directory with leftover state
-        higher than the new run's steps. ``train()`` clears stale ``wip``
-        dirs up front specifically to keep this from happening; this is a
+        higher than the new run's steps. :meth:`_open_intermediate_managers`
+        clears them up front specifically to keep this from happening; this is a
         belt-and-braces check so a `False` return is never reported as a
         success.
         """
@@ -904,6 +950,86 @@ class AbstractPipeline(abc.ABC):
         else:
             tqdm.write(f"saved intermediate checkpoint @ step {step}")
         return
+
+    def _open_intermediate_managers(self) -> tuple:
+        """Open the managers of the ``wip`` checkpoints for a new training.
+
+        They write to ``wip/<experiment_id>`` and ``wip_ema/<experiment_id>``.
+        Checkpoints left there by an earlier attempt are removed: the training
+        starts again from step 0, and orbax would skip every save up to the
+        highest step in the folder, and rotate out the new ones first.
+
+        Returns
+        -------
+        tuple of ocp.CheckpointManager
+            Those of the model and of the EMA model; the caller closes them.
+
+        Raises
+        ------
+        ValueError
+            If one of the folders is a checkpoint of an earlier GenSBI version,
+            whose step equals the ``experiment_id``.
+        """
+        experiment_id = self.training_config["experiment_id"]
+        checkpoint_dir = self.training_config["checkpoint_dir"]
+        folders = [
+            os.path.join(checkpoint_dir, name, str(experiment_id))
+            for name in ("wip", "wip_ema")
+        ]
+        for folder in folders:
+            if _is_weights_checkpoint(folder):
+                raise ValueError(
+                    f"{folder} is an intermediate checkpoint of an earlier GenSBI "
+                    f"version, so those of experiment_id={experiment_id} cannot be "
+                    "written there. Use another experiment_id, or move the old "
+                    "checkpoint elsewhere."
+                )
+
+        stale = [checkpoint_steps(folder) for folder in folders]
+        if any(stale):
+            tqdm.write(
+                f"clearing {max(map(len, stale))} stale intermediate checkpoints "
+                "from a previous attempt"
+            )
+        for folder, steps in zip(folders, stale):
+            for step in steps:
+                shutil.rmtree(os.path.join(folder, str(step)))
+            os.makedirs(folder, exist_ok=True)
+        return tuple(
+            ocp.CheckpointManager(
+                folder,
+                options=ocp.CheckpointManagerOptions(
+                    max_to_keep=2,
+                    keep_checkpoints_without_metrics=True,
+                    create=True,
+                    cleanup_tmp_directories=True,
+                ),
+            )
+            for folder in folders
+        )
+
+    def _find_intermediate_checkpoints(self) -> tuple:
+        """Find the ``wip`` checkpoints to use for the current ``experiment_id``.
+
+        Returns
+        -------
+        subfolder : tuple of str
+            Where they are inside ``wip`` and ``wip_ema``: in the folder of the
+            ``experiment_id``, or, if there are none, directly in them, where
+            earlier GenSBI versions wrote them. It is then empty.
+        steps : list of int
+            Their steps, in increasing order; empty if there are none at all.
+        """
+        wip_dir = os.path.join(self.training_config["checkpoint_dir"], "wip")
+        experiment_id = str(self.training_config["experiment_id"])
+        steps = checkpoint_steps(os.path.join(wip_dir, experiment_id))
+        if steps:
+            return (experiment_id,), steps
+        return (), [
+            step
+            for step in checkpoint_steps(wip_dir)
+            if _is_weights_checkpoint(os.path.join(wip_dir, str(step)))
+        ]
 
     def restore_model(self, experiment_id=None):
         """
@@ -966,11 +1092,15 @@ class AbstractPipeline(abc.ABC):
         instead. This is the way to the weights after a job was killed or
         stopped before its end.
 
-        If ``checkpoint_dir`` holds training checkpoints (``training/``, written
-        with ``checkpoint_training``), only their model and EMA weights are
-        loaded. Otherwise the ``wip``/``wip_ema`` checkpoints of
-        ``save_every`` / ``checkpoint_every`` are read. Nothing on disk is
-        changed, and the pipeline needs no data loaders.
+        Only checkpoints of ``training_config["experiment_id"]`` are looked at.
+        If it has training checkpoints (``training/<experiment_id>``, written
+        with ``checkpoint_training``), their model and EMA weights are loaded.
+        Otherwise the weights in ``wip/<experiment_id>`` and
+        ``wip_ema/<experiment_id>``, written with ``checkpoint_every`` alone, are
+        read. If there are none either, those that earlier GenSBI versions wrote
+        directly into ``wip`` and ``wip_ema`` are read; these carry no
+        ``experiment_id``, which is printed. Nothing on disk is changed, and the
+        pipeline needs no data loaders.
 
         Parameters
         ----------
@@ -987,17 +1117,32 @@ class AbstractPipeline(abc.ABC):
         Raises
         ------
         FileNotFoundError
-            If there is no intermediate checkpoint, or none at ``step``. With
-            training checkpoints present, ``wip`` is not looked at.
+            If there is no intermediate checkpoint, or none at ``step`` in the
+            first of the three places that holds any.
         ValueError
             If there are training checkpoints but their weights cannot be read
             into this model, or one was written in a newer format.
         """
-        if latest_training_step(self.training_config["checkpoint_dir"]) is not None:
+        checkpoint_dir = self.training_config["checkpoint_dir"]
+        experiment_id = self.training_config["experiment_id"]
+        if latest_training_step(checkpoint_dir, experiment_id) is not None:
             return self._restore_from_training_checkpoint(step)
 
-        wip_dir = os.path.join(self.training_config["checkpoint_dir"], "wip")
-        wip_dir_ema = os.path.join(self.training_config["checkpoint_dir"], "wip_ema")
+        subfolder, steps = self._find_intermediate_checkpoints()
+        if not steps:
+            raise FileNotFoundError(
+                f"no intermediate checkpoints of experiment_id={experiment_id} "
+                f"found in {checkpoint_dir}"
+            )
+        wip_dir = os.path.join(checkpoint_dir, "wip", *subfolder)
+        wip_dir_ema = os.path.join(checkpoint_dir, "wip_ema", *subfolder)
+        if step is None:
+            step = steps[-1]
+        elif step not in steps:
+            raise FileNotFoundError(
+                f"no intermediate checkpoint at step {step} under {wip_dir}; "
+                f"steps there: {steps}"
+            )
 
         graphdef, model_state = nnx.split(self.model)
 
@@ -1005,12 +1150,6 @@ class AbstractPipeline(abc.ABC):
             wip_dir,
             options=ocp.CheckpointManagerOptions(read_only=True),
         ) as read_mgr:
-            if step is None:
-                step = read_mgr.latest_step()
-                if step is None:
-                    raise FileNotFoundError(
-                        f"no intermediate checkpoints found under {wip_dir}"
-                    )
             restored = read_mgr.restore(
                 step,
                 args=ocp.args.Composite(
@@ -1044,15 +1183,23 @@ class AbstractPipeline(abc.ABC):
         self._wrap_model()
 
         print(f"Restored model from intermediate checkpoint @ step {step}")
+        if not subfolder:
+            print(
+                f"{os.path.join(wip_dir, str(step))} was written by an earlier GenSBI "
+                "version and carries no experiment_id: it may belong to another "
+                f"experiment than {experiment_id}"
+            )
         return step
 
     def _restore_from_training_checkpoint(self, step: Optional[int]) -> int:
         """The part of :meth:`restore_intermediate` that reads ``training/``."""
         checkpoint_dir = self.training_config["checkpoint_dir"]
+        experiment_id = self.training_config["experiment_id"]
         nodes = {"model": self.model, "ema_model": self.ema_model}
         try:
             step, states, _, _ = read_training_checkpoint(
                 checkpoint_dir,
+                experiment_id,
                 {name: nnx.state(node) for name, node in nodes.items()},
                 step=step,
             )
@@ -1064,7 +1211,7 @@ class AbstractPipeline(abc.ABC):
             which = "checkpoints" if step is None else f"checkpoint at step {step}"
             raise ValueError(
                 f"no weights can be read from the training {which} in "
-                f"{checkpoint_dir}: either the model differs from the saved one, "
+                f"{training_dir(checkpoint_dir, experiment_id)}: either the model differs from the saved one, "
                 "or the files are damaged, or there was not enough memory to read "
                 "them"
             ) from error
@@ -1298,9 +1445,13 @@ class AbstractPipeline(abc.ABC):
         return self.training_config.get("val_error_ratio", 1.3)
 
     def _check_resume_arguments(
-        self, checkpoint_training: bool, stop_at: Optional[int], target: int
+        self,
+        checkpoint_training: bool,
+        stop_at: Optional[int],
+        extend_from: Optional[int],
+        target: int,
     ) -> None:
-        """Check the switch and ``stop_at`` before anything is drawn or written.
+        """Check the arguments of a split training before anything is drawn or written.
 
         Parameters
         ----------
@@ -1308,37 +1459,51 @@ class AbstractPipeline(abc.ABC):
             Whether the training is saved and resumed.
         stop_at : int or None
             Number of weight updates of a planned stop.
+        extend_from : int or None
+            The ``experiment_id`` of the training to extend.
         target : int
             Number of weight updates at which the training ends.
 
         Raises
         ------
         ValueError
-            If ``stop_at`` is given with the switch off or is outside
-            ``(0, target)``, or if the switch is off and ``checkpoint_dir``
-            holds training checkpoints.
+            If ``stop_at`` or ``extend_from`` is given with the switch off, if
+            ``stop_at`` is outside ``(0, target)``, if ``extend_from`` is the
+            current ``experiment_id``, or if the switch is off and this
+            ``experiment_id`` has training checkpoints.
         """
+        experiment_id = self.training_config["experiment_id"]
         if checkpoint_training:
             if stop_at is not None and not 0 < stop_at < target:
                 raise ValueError(
                     f"stop_at={stop_at} must be above 0 and below the length of "
                     f"the training ({target} weight updates)"
                 )
+            if extend_from is not None and extend_from == experiment_id:
+                raise ValueError(
+                    f"extend_from={extend_from} is the experiment_id of this call. "
+                    "A training continues its own checkpoints without extend_from; "
+                    "to extend it as a new one, set another experiment_id"
+                )
             return
 
-        if stop_at is not None:
-            raise ValueError(
-                "stop_at needs checkpoint_training=True: without a training "
-                "checkpoint the run could not be continued"
-            )
+        for name, value in (("stop_at", stop_at), ("extend_from", extend_from)):
+            if value is not None:
+                raise ValueError(
+                    f"{name} needs checkpoint_training=True: only a training "
+                    "checkpoint can be continued"
+                )
         checkpoint_dir = self.training_config.get("checkpoint_dir")
-        if checkpoint_dir is not None and latest_training_step(checkpoint_dir) is not None:
+        if (
+            checkpoint_dir is not None
+            and latest_training_step(checkpoint_dir, experiment_id) is not None
+        ):
             raise ValueError(
-                f"{os.path.join(checkpoint_dir, TRAINING_DIR)} holds training "
+                f"{training_dir(checkpoint_dir, experiment_id)} holds training "
                 "checkpoints, but checkpoint_training is off and this run would "
                 "start again from step 0. Set checkpoint_training=True to continue "
-                "that training, or remove the folder or use another checkpoint_dir "
-                "to start a new one."
+                "that training. To start a new one, use another experiment_id or "
+                "checkpoint_dir, or remove the folder."
             )
 
     def _get_validation_batch(self, keep: bool):
@@ -1468,35 +1633,13 @@ class AbstractPipeline(abc.ABC):
         trains : bool
             Whether this call trains at least one weight update.
 
-        Raises
-        ------
-        ValueError
-            If the training is finished and belongs to another ``experiment_id``.
-
         Warns
         -----
         UserWarning
-            Once, if an unfinished training belongs to another
-            ``experiment_id``, if this call trains with other settings, or if
-            settings were changed for a finished training. In the last case the
-            target and ``nsteps`` do not count.
+            If this call trains with other settings, or if settings were changed
+            for a finished training. In the last case the target and ``nsteps``
+            do not count.
         """
-        checkpoint_dir = self.training_config["checkpoint_dir"]
-        experiment_id = _plain_scalar(self.training_config["experiment_id"])
-        stored_id = progress["experiment_id"]
-        if state.finished and experiment_id != stored_id:
-            # Its weights would be saved as those of the new experiment.
-            extend = (
-                "" if state.stopped_early else "a larger nsteps to extend this one, "
-            )
-            raise ValueError(
-                f"{checkpoint_dir} holds the finished training of "
-                f"experiment_id={stored_id}, so nothing would be trained for "
-                f"experiment_id={experiment_id}. Use another checkpoint_dir for a "
-                f"new training, {extend}or experiment_id={stored_id} to get this "
-                "model back."
-            )
-
         stored = {"target": progress["target"], **progress["config"]}
         current = {"target": int(state.target), **self._get_compared_config()}
         ignored = ("target", "nsteps") if state.finished else ()
@@ -1505,26 +1648,21 @@ class AbstractPipeline(abc.ABC):
             for key, value in current.items()
             if stored.get(key) != value and key not in ignored
         )
-        messages = []
-        if experiment_id != stored_id:
-            messages.append(
-                f"{checkpoint_dir} holds the training of experiment_id={stored_id}: "
-                "this call continues that training, and its final checkpoint is "
-                f"saved as experiment_id={experiment_id}. A new training needs its "
-                "own checkpoint_dir."
-            )
-        if changes and state.finished:
-            messages.append(
+        if not changes:
+            return
+        if state.finished:
+            message = (
                 "the training is finished and nothing is trained, so these changed "
                 f"settings have no effect: {changes}"
             )
-        elif changes and trains:
-            messages.append(
+        elif trains:
+            message = (
                 "the settings differ from those of the training checkpoint "
                 f"({changes}); the training continues with the current ones"
             )
-        if messages:
-            warnings.warn(" Also, ".join(messages), UserWarning, stacklevel=3)
+        else:
+            return
+        warnings.warn(message, UserWarning, stacklevel=3)
 
     def _move_damaged_aside(self, damaged: list, step: int) -> None:
         """Move the training checkpoints that could not be read out of the way.
@@ -1544,87 +1682,73 @@ class AbstractPipeline(abc.ABC):
         if not damaged:
             return
         checkpoint_dir = self.training_config["checkpoint_dir"]
-        moved = move_training_steps_aside(checkpoint_dir, damaged)
+        experiment_id = self.training_config["experiment_id"]
+        moved = move_training_steps_aside(checkpoint_dir, experiment_id, damaged)
         warnings.warn(
             f"the training checkpoints at steps {damaged} could not be read and "
             f"were moved to {', '.join(moved)}; the training continues from step "
             f"{step}. If one is readable after all (the error, logged above, may "
             "have been temporary, or there was not enough memory), it can be "
             "continued from: remove the newer ones in "
-            f"{os.path.join(checkpoint_dir, TRAINING_DIR)} and move it back there "
+            f"{training_dir(checkpoint_dir, experiment_id)} and move it back there "
             "under its step number. Otherwise delete it to free disk space.",
             UserWarning,
             stacklevel=3,
         )
 
-    def _final_checkpoint_steps(self) -> list:
-        """Steps of the final checkpoints of the model and of the EMA model.
+    def _check_final_checkpoint_is_free(self, checkpoint_training: bool) -> None:
+        """Check before the training that :meth:`save_model` can save its result.
 
-        Returns
-        -------
-        list of list of int
-            The steps under ``checkpoint_dir`` and those under its ``ema``.
-        """
-        checkpoint_dir = self.training_config["checkpoint_dir"]
-        return [
-            checkpoint_steps(folder)
-            for folder in (checkpoint_dir, os.path.join(checkpoint_dir, "ema"))
-        ]
-
-    def _check_final_checkpoint_is_free(self) -> None:
-        """Check that :meth:`save_model` will not be skipped after the training.
-
-        Orbax skips a save, without an error, if the folder holds a checkpoint
-        with the same step or a later one.
+        Parameters
+        ----------
+        checkpoint_training : bool
+            Whether the training is saved and resumed.
 
         Raises
         ------
         ValueError
-            If there is a final checkpoint under this ``experiment_id`` or a
-            higher one.
-        """
-        experiment_id = self.training_config["experiment_id"]
-        model_steps, ema_steps = self._final_checkpoint_steps()
-        newest = max(model_steps + ema_steps, default=None)
-        if newest is not None and newest >= int(experiment_id):
-            raise ValueError(
-                f"{self.training_config['checkpoint_dir']} holds a final "
-                f"checkpoint with experiment_id={newest}, so the one of "
-                f"experiment_id={experiment_id} would not be written. Use an "
-                f"experiment_id above {newest}, pass save_model=False, or remove "
-                "the old checkpoint (also under ema/)."
-            )
-
-    def _save_missing_final_checkpoint(self) -> None:
-        """Write the final checkpoint of a finished training if it is not there.
+            If there is a final checkpoint under this ``experiment_id`` and
+            ``checkpoint_training`` is on.
 
         Warns
         -----
         UserWarning
-            If it is missing and a higher ``experiment_id`` keeps it from being
-            written.
+            If there is one and ``checkpoint_training`` is off.
         """
         experiment_id = self.training_config["experiment_id"]
-        # a job killed between the two saves leaves only one of them
-        missing = [
-            steps
-            for steps in self._final_checkpoint_steps()
-            if int(experiment_id) not in steps
-        ]
-        if not missing:
+        checkpoint_dir = self.training_config["checkpoint_dir"]
+        if len(self._missing_final_checkpoints(experiment_id)) == 2:
             return
-        if any(max(steps, default=-1) > int(experiment_id) for steps in missing):
-            warnings.warn(
-                f"the final checkpoint of experiment_id={experiment_id} is missing "
-                "and cannot be written, as "
-                f"{self.training_config['checkpoint_dir']} holds a higher "
-                "experiment_id. Use a higher experiment_id than that one, or remove "
-                "the higher checkpoints (also under ema/).",
-                UserWarning,
-                stacklevel=3,
+        exists = (
+            f"{checkpoint_dir} already holds a final checkpoint of "
+            f"experiment_id={experiment_id}, so the model of this training "
+        )
+        remove = (
+            f"remove the old checkpoint ({experiment_id}/ and ema/{experiment_id}/)"
+        )
+        if checkpoint_training:
+            raise ValueError(
+                f"{exists}could not be saved. Use a new experiment_id (with "
+                f"extend_from={experiment_id} to train the one of "
+                f"experiment_id={experiment_id} further), pass save_model=False, or "
+                f"{remove}."
             )
-            return
-        self.save_model(experiment_id)
+        warnings.warn(
+            f"{exists}will not be saved at the end. Use a new experiment_id, or "
+            f"{remove} before the training ends.",
+            UserWarning,
+            stacklevel=3,
+        )
+
+    def _save_missing_final_checkpoint(self) -> None:
+        """Write the final checkpoint of a finished training if it is not there."""
+        experiment_id = self.training_config["experiment_id"]
+        missing = self._missing_final_checkpoints(experiment_id)
+        if len(missing) == 2:
+            self.save_model(experiment_id)
+        elif missing:
+            # a job killed between the two saves left the other one
+            self._write_final_checkpoints(missing, experiment_id)
 
     def _get_progress(self, state: TrainState) -> dict:
         """Bookkeeping of a training checkpoint, JSON-serializable.
@@ -1638,8 +1762,8 @@ class AbstractPipeline(abc.ABC):
         -------
         dict
             Everything in ``state`` that is not saved as an ``nnx.State``, and
-            what a later call compares: the ``experiment_id``, the training
-            config and the fingerprint of the validation batch.
+            what a later call compares: the training config and the fingerprint
+            of the validation batch.
         """
         progress = {
             "version": PROGRESS_VERSION,
@@ -1653,7 +1777,6 @@ class AbstractPipeline(abc.ABC):
             "val_loss_array": [float(loss) for loss in state.val_loss_array],
             "rng_val": jax.random.key_data(state.rng_val).tolist(),
             "val_fingerprint": self._val_fingerprint,
-            "experiment_id": _plain_scalar(self.training_config["experiment_id"]),
             "config": self._get_compared_config(),
             "gensbi_version": __version__,
         }
@@ -1707,7 +1830,85 @@ class AbstractPipeline(abc.ABC):
         write_training_checkpoint(manager, state.step, states, self._get_progress(state))
         tqdm.write(f"saved training checkpoint @ step {state.step}")
 
-    def _load_train_state(self, state: TrainState) -> Optional[LoadedCheckpoint]:
+    def _find_training_chain(self, extend_from: Optional[int]) -> Optional[int]:
+        """The ``experiment_id`` whose training checkpoints this call loads.
+
+        Parameters
+        ----------
+        extend_from : int or None
+            The ``experiment_id`` of the training to extend.
+
+        Returns
+        -------
+        int or None
+            The current ``experiment_id`` if it has training checkpoints, so that
+            an extension goes on after a kill, else ``extend_from``. None if the
+            training starts at step 0.
+
+        Raises
+        ------
+        ValueError
+            If neither the current ``experiment_id`` nor ``extend_from`` has
+            training checkpoints.
+        """
+        checkpoint_dir = self.training_config["checkpoint_dir"]
+        experiment_id = self.training_config["experiment_id"]
+        if latest_training_step(checkpoint_dir, experiment_id) is not None:
+            if extend_from is not None:
+                tqdm.write(
+                    f"experiment_id={experiment_id} has training checkpoints and is "
+                    f"continued: extend_from={extend_from} is ignored"
+                )
+            return experiment_id
+        if extend_from is None:
+            return None
+        if latest_training_step(checkpoint_dir, extend_from) is None:
+            raise ValueError(
+                f"the training of experiment_id={extend_from} cannot be extended: "
+                "there is no training checkpoint in "
+                f"{training_dir(checkpoint_dir, extend_from)}"
+            )
+        tqdm.write(
+            f"experiment_id={experiment_id} has no training checkpoint yet: it "
+            f"extends the training of experiment_id={extend_from}"
+        )
+        return extend_from
+
+    def _check_can_be_extended(
+        self, extend_from: int, progress: dict, target: int
+    ) -> None:
+        """Check that there is something left to train in an extension.
+
+        Parameters
+        ----------
+        extend_from : int
+            The ``experiment_id`` of the training to extend.
+        progress : dict
+            Stored bookkeeping of its training checkpoint.
+        target : int
+            Number of weight updates at which this call ends the training.
+
+        Raises
+        ------
+        ValueError
+            If it stopped early or has reached ``target``.
+        """
+        if progress["stopped_early"]:
+            raise ValueError(
+                f"the training of experiment_id={extend_from} stopped early and "
+                "cannot be extended. To train the model further, load its weights "
+                "and start a new training, without extend_from"
+            )
+        if progress["step"] >= target:
+            raise ValueError(
+                f"the training of experiment_id={extend_from} has done "
+                f"{progress['step']} weight updates, and this call ends at {target}: "
+                "raise nsteps to extend it"
+            )
+
+    def _load_train_state(
+        self, state: TrainState, extend_from: Optional[int] = None
+    ) -> Optional[LoadedCheckpoint]:
         """Continue from the newest readable training checkpoint, if there is one.
 
         The model, the EMA model, the optimizers, ``state.rngs``, the fields of
@@ -1722,31 +1923,37 @@ class AbstractPipeline(abc.ABC):
         ----------
         state : TrainState
             Newly created state of the training.
+        extend_from : int, optional
+            Load the training of this ``experiment_id`` if the current one has no
+            training checkpoint yet.
 
         Returns
         -------
         LoadedCheckpoint or None
-            The stored bookkeeping and the newer steps that could not be read;
-            the caller moves these aside before it writes a checkpoint. None if
-            ``checkpoint_dir`` holds no training checkpoint and nothing was
-            changed.
+            The stored bookkeeping and the newer steps of the current
+            ``experiment_id`` that could not be read; the caller moves these
+            aside before it writes a checkpoint. None if the training starts at
+            step 0 and nothing was changed.
 
         Raises
         ------
         ValueError
             If there are training checkpoints but none can be read, or one was
-            written in a newer format.
+            written in a newer format; or if the training of ``extend_from`` has
+            no checkpoint, stopped early or has reached ``state.target``.
         RuntimeError
             If the training iterator is left in an unknown state.
 
         Warns
         -----
         UserWarning
-            If the validation batch is not the stored one, or if the position of
-            the training iterator cannot be set.
+            If the validation batch is not the stored one, if the position of
+            the training iterator cannot be set, or if an older checkpoint of
+            ``extend_from`` was loaded because newer ones cannot be read.
         """
         checkpoint_dir = self.training_config["checkpoint_dir"]
-        if latest_training_step(checkpoint_dir) is None:
+        experiment_id = self._find_training_chain(extend_from)
+        if experiment_id is None:
             return None
 
         early_stopping = self.training_config["early_stopping"]
@@ -1759,12 +1966,25 @@ class AbstractPipeline(abc.ABC):
                 "best_model": nnx.clone(self.model),
                 "best_ema_model": nnx.clone(self.ema_model),
             }
-        _, states, progress, damaged = read_training_checkpoint(
+        step, states, progress, damaged = read_training_checkpoint(
             checkpoint_dir,
+            experiment_id,
             {name: nnx.state(node) for name, node in nodes.items()},
             optional={name: nnx.state(node) for name, node in best_nodes.items()},
             log=tqdm.write,
         )
+        if experiment_id != self.training_config["experiment_id"]:
+            # before anything is set: a later call would start from these weights
+            self._check_can_be_extended(experiment_id, progress, state.target)
+            if damaged:
+                warnings.warn(
+                    f"the training checkpoints of experiment_id={experiment_id} at "
+                    f"steps {damaged} could not be read (the errors are logged "
+                    f"above); its training is extended from step {step}",
+                    UserWarning,
+                    stacklevel=3,
+                )
+                damaged = []  # of another training, so they stay where they are
         nodes.update(best_nodes)
         for name, restored in states.items():
             restored = _cast_state_to_target_dtypes(restored, nnx.state(nodes[name]))
@@ -1816,7 +2036,7 @@ class AbstractPipeline(abc.ABC):
         return LoadedCheckpoint(progress, damaged)
 
     def _resume(
-        self, state: TrainState, stop_at: Optional[int]
+        self, state: TrainState, stop_at: Optional[int], extend_from: Optional[int]
     ) -> Optional[LoadedCheckpoint]:
         """Load the training checkpoint into ``state``, and log where the run starts.
 
@@ -1826,6 +2046,8 @@ class AbstractPipeline(abc.ABC):
             Newly created state of the training.
         stop_at : int or None
             Number of weight updates of a planned stop.
+        extend_from : int or None
+            The ``experiment_id`` of the training to extend.
 
         Returns
         -------
@@ -1839,26 +2061,28 @@ class AbstractPipeline(abc.ABC):
             If ``stop_at`` is below the step reached.
         """
         checkpoint_dir = self.training_config["checkpoint_dir"]
-        loaded = self._load_train_state(state)
+        experiment_id = self.training_config["experiment_id"]
+        loaded = self._load_train_state(state, extend_from)
         if loaded is None:
-            wip_dir = os.path.join(checkpoint_dir, "wip")
-            if checkpoint_steps(wip_dir):
+            subfolder, steps = self._find_intermediate_checkpoints()
+            if steps:
                 tqdm.write(
-                    f"the checkpoints in {wip_dir} hold only weights and cannot be "
-                    "continued: training starts at step 0"
+                    "the checkpoints in "
+                    f"{os.path.join(checkpoint_dir, 'wip', *subfolder)} hold only "
+                    "weights and cannot be continued: training starts at step 0"
                 )
             else:
                 # so that a mistyped checkpoint_dir shows in the job log
                 tqdm.write(
                     "no training checkpoint in "
-                    f"{os.path.join(checkpoint_dir, TRAINING_DIR)}: training starts "
+                    f"{training_dir(checkpoint_dir, experiment_id)}: training starts "
                     "at step 0"
                 )
             return None
         if stop_at is not None and stop_at < state.step:
             raise ValueError(
                 f"stop_at={stop_at} is below the {state.step} weight updates "
-                f"already done in {checkpoint_dir}"
+                "already done"
             )
         tqdm.write(f"loaded the training checkpoint @ step {state.step}")
         if state.finished:
@@ -1879,6 +2103,7 @@ class AbstractPipeline(abc.ABC):
         *,
         checkpoint_training: Optional[bool] = None,
         stop_at: Optional[int] = None,
+        extend_from: Optional[int] = None,
     ) -> Tuple[list, list]:
         """
         Run the training loop for the model.
@@ -1894,28 +2119,40 @@ class AbstractPipeline(abc.ABC):
             schedule always follows ``training_config["nsteps"]``.
         save_model : bool, optional
             Whether to save the model after training. Default is True. A planned
-            stop never saves it. With ``checkpoint_training``, a call for a
-            training that was already finished saves it only if it is missing.
+            stop never saves it, and an existing final checkpoint of this
+            ``experiment_id`` is never overwritten. With ``checkpoint_training``,
+            a call for a training that was already finished saves it only if it is
+            missing.
         checkpoint_training : bool, optional
             Whether to save everything needed to continue the training under
-            ``<checkpoint_dir>/training``, and to continue from the newest
-            checkpoint there: every ``training_config["checkpoint_every"]``
-            weight updates, at a planned stop and at the end. If the newest one
-            cannot be read, the training continues from the one before it, and
-            the unreadable one is moved to ``<checkpoint_dir>/training_damaged``.
+            ``<checkpoint_dir>/training/<experiment_id>``, and to continue from
+            the newest checkpoint there: every
+            ``training_config["checkpoint_every"]`` weight updates, at a planned
+            stop and at the end. If the newest one cannot be read, the training
+            continues from the one before it, and the unreadable one is moved to
+            ``<checkpoint_dir>/training_damaged/<experiment_id>``.
             The random keys of a resumed training are the stored ones, not those
             of ``rngs``. If None (default), uses
             ``training_config["checkpoint_training"]``, which is False if absent.
 
             A training that stopped early or has reached ``nsteps`` of this call
             is finished and is not trained again: its weights are loaded and its
-            history returned. A larger ``nsteps`` extends a training that did not
-            stop early. Every new training needs its own ``checkpoint_dir``: a new
-            ``experiment_id`` alone continues the one that is there.
+            history returned. A new ``experiment_id`` starts a new training, from
+            the weights the pipeline holds; see ``extend_from`` to train an
+            existing one further.
         stop_at : int, optional
             Stop after this many weight updates in total, counting those of
             earlier calls, and leave the pipeline ready for sampling. A later
             call continues the training. Needs ``checkpoint_training``.
+        extend_from : int, optional
+            Continue the training of this other ``experiment_id`` as that of the
+            current one: from its newest readable training checkpoint, with the
+            new checkpoints and the final one saved under the current
+            ``experiment_id``. The checkpoints of the other one are not changed.
+            It may be unfinished, but it must not have stopped early or reached
+            ``nsteps`` of this call. Ignored if the current ``experiment_id``
+            already has training checkpoints, so that the same call can be
+            repeated after a kill. Needs ``checkpoint_training``.
 
         Returns
         -------
@@ -1933,13 +2170,16 @@ class AbstractPipeline(abc.ABC):
             ``checkpoint_every`` and ``save_every`` are both set and differ; if
             ``stop_at`` is given without ``checkpoint_training``, is not between
             0 and the number of weight updates, or is below the step reached; if
-            ``checkpoint_training`` is off and ``checkpoint_dir`` holds training
-            checkpoints; if none of the training checkpoints can be read, or one
-            was written in a newer format; if ``checkpoint_dir`` holds the
-            finished training of another ``experiment_id``; or if, with
+            ``extend_from`` is given without ``checkpoint_training``, is the
+            current ``experiment_id``, or names a training that has no training
+            checkpoint, stopped early or has reached ``nsteps``; if
+            ``checkpoint_training`` is off and this ``experiment_id`` has
+            training checkpoints; if none of the training checkpoints can be
+            read, or one was written in a newer format; if, with
             ``checkpoint_training`` and ``save_model``, weight updates remain and
-            there is a final checkpoint under this ``experiment_id`` or a higher
-            one, which would keep the new one from being written.
+            there is a final checkpoint under this ``experiment_id``; or if the
+            folder of the ``wip`` checkpoints of this ``experiment_id`` is itself
+            a checkpoint, written by an earlier GenSBI version.
         RuntimeError
             If the training loss is not finite when a training checkpoint is
             due, if orbax skipped the checkpoint, or if a failed attempt to set
@@ -1948,17 +2188,20 @@ class AbstractPipeline(abc.ABC):
         Warns
         -----
         UserWarning
+            If ``save_model`` is on, ``checkpoint_training`` is off and there is a
+            final checkpoint under this ``experiment_id``: before the training,
+            and at its end, when the new model is not saved.
+
             With ``checkpoint_training``, if weight updates remain and a training
-            checkpoint that could not be read was moved aside; if the validation
-            batch is not the one of the checkpoint; if the position of the
-            training iterator cannot be stored or set; if an unfinished training
-            was last saved under another ``experiment_id``; if weight updates
-            remain and the number of them or one of the settings in
+            checkpoint that could not be read was moved aside, or was passed over
+            in the training of ``extend_from``; if the validation batch is not the
+            one of the checkpoint; if the position of the training iterator
+            cannot be stored or set; if weight updates remain and the number of
+            them or one of the settings in
             :data:`gensbi.recipes.training_checkpoint.COMPARED_KEYS` differs
-            from the checkpoint; if one of these settings other than ``nsteps``
-            was changed for a finished training, where it has no effect; or if
-            the final checkpoint of a finished training is missing and a higher
-            ``experiment_id`` keeps it from being written.
+            from the checkpoint; or if one of these settings other than
+            ``nsteps`` was changed for a finished training, where it has no
+            effect.
         """
         if self.train_dataset_iter is None or self.val_dataset_iter is None:
             raise ValueError(
@@ -1972,7 +2215,7 @@ class AbstractPipeline(abc.ABC):
             nsteps = self.training_config["nsteps"]
         if checkpoint_training is None:
             checkpoint_training = self.training_config.get("checkpoint_training", False)
-        self._check_resume_arguments(checkpoint_training, stop_at, nsteps)
+        self._check_resume_arguments(checkpoint_training, stop_at, extend_from, nsteps)
 
         self.train_state = None  # free the previous one before allocating
         state = self._init_train_state(rngs, nsteps)
@@ -1984,14 +2227,16 @@ class AbstractPipeline(abc.ABC):
         val_step = self.get_val_step_fn(loss_fn)
 
         batch_val = self._get_validation_batch(keep=checkpoint_training)
-        loaded = self._resume(state, stop_at) if checkpoint_training else None
+        loaded = None
+        if checkpoint_training:
+            loaded = self._resume(state, stop_at, extend_from)
         start = state.step
         end = state.target if stop_at is None else stop_at
         if state.finished:
             end = start  # nothing left to train
-        if checkpoint_training and save_model and start < end:
+        if save_model and start < end:
             # before the training, not after it, and before anything is changed
-            self._check_final_checkpoint_is_free()
+            self._check_final_checkpoint_is_free(checkpoint_training)
 
         if loaded is not None:
             self._compare_with_checkpoint(state, loaded.progress, start < end)
@@ -2019,60 +2264,18 @@ class AbstractPipeline(abc.ABC):
         # alias save_every, in weight updates):
         # a wall-time-killed job (e.g. the IFIC condor 48h cutoff) otherwise
         # loses the whole run, since save_model only runs after the loop
-        # ends. Absent/None/0 keeps behavior byte-identical to before this
-        # feature existed. Intermediates never touch the final-checkpoint
-        # path/step key (self.training_config["checkpoint_dir"] /
-        # experiment_id) that eval restores; they go to a separate `wip` /
-        # `wip_ema` subdirectory keyed by the weight-update index, via
-        # long-lived managers created once so max_to_keep=2 rotates old
-        # intermediates away automatically.
+        # ends. Intermediates never touch the final-checkpoint path/step key
+        # (self.training_config["checkpoint_dir"] / experiment_id) that eval
+        # restores; they go to a separate `wip` / `wip_ema` subdirectory keyed by
+        # the weight-update index, via long-lived managers created once so
+        # max_to_keep=2 rotates old intermediates away automatically.
         intermediate_manager = None
         intermediate_manager_ema = None
         if checkpoint_every and not checkpoint_training:
-            wip_dir = os.path.join(self.training_config["checkpoint_dir"], "wip")
-            wip_dir_ema = os.path.join(self.training_config["checkpoint_dir"], "wip_ema")
-
-            # A resubmitted job restarts training from step 0, so any wip
-            # checkpoints already on disk are stale state from a dead
-            # attempt. Clear them up front: leaving them would (a) make
-            # orbax's should_save() silently skip every save at a step <=
-            # the stale high-water mark (save() returns False but nothing
-            # else notices, so the run would appear to checkpoint while
-            # writing nothing new), and (b) let max_to_keep=2 rotation keep
-            # the dead attempt's high step numbers over the new attempt's
-            # low ones. wip and wip_ema are always written in lockstep, so
-            # wip's step listing is the single source of truth for both.
-            stale_steps = (
-                [d for d in os.listdir(wip_dir) if d.isdigit()]
-                if os.path.isdir(wip_dir) else []
-            )
-            if stale_steps:
-                shutil.rmtree(wip_dir)
-                if os.path.isdir(wip_dir_ema):
-                    shutil.rmtree(wip_dir_ema)
-                tqdm.write(
-                    f"clearing {len(stale_steps)} stale intermediate "
-                    "checkpoints from a previous attempt"
-                )
-
-            os.makedirs(wip_dir, exist_ok=True)
-            os.makedirs(wip_dir_ema, exist_ok=True)
-            intermediate_manager = ocp.CheckpointManager(
-                wip_dir,
-                options=ocp.CheckpointManagerOptions(
-                    max_to_keep=2,
-                    keep_checkpoints_without_metrics=True,
-                    create=True,
-                ),
-            )
-            intermediate_manager_ema = ocp.CheckpointManager(
-                wip_dir_ema,
-                options=ocp.CheckpointManagerOptions(
-                    max_to_keep=2,
-                    keep_checkpoints_without_metrics=True,
-                    create=True,
-                ),
-            )
+            (
+                intermediate_manager,
+                intermediate_manager_ema,
+            ) = self._open_intermediate_managers()
 
         training_manager = None
         if checkpoint_training and start < end:
@@ -2080,7 +2283,7 @@ class AbstractPipeline(abc.ABC):
                 # before the manager is opened, so that it does not list them
                 self._move_damaged_aside(loaded.damaged, state.step)
             training_manager = open_training_manager(
-                self.training_config["checkpoint_dir"]
+                self.training_config["checkpoint_dir"], experiment_id
             )
 
         multistep = self.training_config["multistep"]
@@ -2187,8 +2390,8 @@ class AbstractPipeline(abc.ABC):
         self.model.eval()
         self.ema_model.eval()
 
-        # Not at a planned stop: orbax never overwrites a step, so this would
-        # block the save at the end of the training.
+        # Not at a planned stop: a final checkpoint is never overwritten, so this
+        # would block the save at the end of the training.
         if save_model and state.finished:
             if checkpoint_training and start == end:
                 self._save_missing_final_checkpoint()

@@ -1,11 +1,11 @@
 """
 Training checkpoints: everything needed to continue a training.
 
-A training checkpoint is one orbax checkpoint per step under
-``<checkpoint_dir>/training/``, holding a set of named ``nnx.State`` items and a
-JSON ``progress`` dictionary. Since it is written in one atomic operation, its
-parts cannot belong to different steps. The step label is the number of weight
-updates completed.
+The training of every ``experiment_id`` has its own chain of checkpoints, one
+orbax checkpoint per step under ``<checkpoint_dir>/training/<experiment_id>/``.
+Each holds a set of named ``nnx.State`` items and a JSON ``progress`` dictionary.
+Since it is written in one atomic operation, its parts cannot belong to different
+steps. The step label is the number of weight updates completed.
 
 This module knows orbax and the folder layout, but nothing about a specific
 pipeline.
@@ -114,16 +114,33 @@ class LoadedCheckpoint(NamedTuple):
     progress : dict
         The stored bookkeeping.
     damaged : list of int
-        Newer steps that could not be read.
+        Newer steps in the chain of this training that could not be read.
     """
 
     progress: dict
     damaged: list
 
 
-def _training_dir(checkpoint_dir) -> str:
+def training_dir(checkpoint_dir, experiment_id) -> str:
+    """
+    Folder of the training checkpoints of one experiment.
+
+    Parameters
+    ----------
+    checkpoint_dir : str or os.PathLike
+        Checkpoint directory of the training.
+    experiment_id : int
+        Experiment the training belongs to.
+
+    Returns
+    -------
+    str
+        The absolute path of ``<checkpoint_dir>/training/<experiment_id>``.
+    """
     # orbax only takes absolute paths
-    return os.path.join(os.path.abspath(checkpoint_dir), TRAINING_DIR)
+    return os.path.join(
+        os.path.abspath(checkpoint_dir), TRAINING_DIR, str(experiment_id)
+    )
 
 
 def checkpoint_steps(folder) -> list:
@@ -151,14 +168,9 @@ def checkpoint_steps(folder) -> list:
     )
 
 
-def _training_steps(checkpoint_dir) -> list:
-    """Steps of the finalized training checkpoints, oldest first."""
-    return checkpoint_steps(_training_dir(checkpoint_dir))
-
-
-def latest_training_step(checkpoint_dir) -> Optional[int]:
+def latest_training_step(checkpoint_dir, experiment_id) -> Optional[int]:
     """
-    Step of the newest training checkpoint in ``checkpoint_dir``.
+    Step of the newest training checkpoint of an experiment.
 
     Only the folder names are looked at; the checkpoint is not opened, so it is
     not guaranteed to be readable.
@@ -167,28 +179,32 @@ def latest_training_step(checkpoint_dir) -> Optional[int]:
     ----------
     checkpoint_dir : str or os.PathLike
         Checkpoint directory of the training.
+    experiment_id : int
+        Experiment the training belongs to.
 
     Returns
     -------
     int or None
         Weight updates completed at the newest checkpoint, or None if there is
-        no training checkpoint.
+        no training checkpoint of this experiment.
     """
-    steps = _training_steps(checkpoint_dir)
+    steps = checkpoint_steps(training_dir(checkpoint_dir, experiment_id))
     return steps[-1] if steps else None
 
 
-def open_training_manager(checkpoint_dir) -> ocp.CheckpointManager:
+def open_training_manager(checkpoint_dir, experiment_id) -> ocp.CheckpointManager:
     """
-    Open the manager that writes the training checkpoints.
+    Open the manager that writes the training checkpoints of an experiment.
 
-    The two newest checkpoints are kept, and temporary folders left by a killed
-    job are removed.
+    Its two newest checkpoints are kept, and temporary folders left by a killed
+    job are removed. Those of other experiments are left alone.
 
     Parameters
     ----------
     checkpoint_dir : str or os.PathLike
         Checkpoint directory of the training.
+    experiment_id : int
+        Experiment the training belongs to.
 
     Returns
     -------
@@ -196,7 +212,7 @@ def open_training_manager(checkpoint_dir) -> ocp.CheckpointManager:
         The manager; the caller closes it.
     """
     return ocp.CheckpointManager(
-        _training_dir(checkpoint_dir),
+        training_dir(checkpoint_dir, experiment_id),
         options=ocp.CheckpointManagerOptions(
             max_to_keep=2,
             keep_checkpoints_without_metrics=True,
@@ -246,6 +262,7 @@ def write_training_checkpoint(
 
 def read_training_checkpoint(
     checkpoint_dir,
+    experiment_id,
     templates: dict,
     *,
     optional: Optional[dict] = None,
@@ -253,7 +270,7 @@ def read_training_checkpoint(
     log: Callable = print,
 ) -> tuple:
     """
-    Read the newest readable training checkpoint.
+    Read the newest readable training checkpoint of an experiment.
 
     Nothing on disk is created or changed, and the states are not cast.
 
@@ -261,6 +278,8 @@ def read_training_checkpoint(
     ----------
     checkpoint_dir : str or os.PathLike
         Checkpoint directory of the training.
+    experiment_id : int
+        Experiment the training belongs to.
     templates : dict of str to nnx.State
         The items to read, each with a state of the structure to restore into.
     optional : dict of str to nnx.State, optional
@@ -285,14 +304,14 @@ def read_training_checkpoint(
     Raises
     ------
     FileNotFoundError
-        If there is no training checkpoint, or none at ``step``.
+        If the experiment has no training checkpoint, or none at ``step``.
     ValueError
         If no checkpoint can be read with these templates, or if the newest one
         that was looked at has a ``progress["version"]`` above
         :data:`PROGRESS_VERSION`.
     """
-    folder = _training_dir(checkpoint_dir)
-    steps = _training_steps(checkpoint_dir)
+    folder = training_dir(checkpoint_dir, experiment_id)
+    steps = checkpoint_steps(folder)
     if not steps:
         raise FileNotFoundError(f"no training checkpoints found under {folder}")
     if step is not None:
@@ -357,12 +376,12 @@ def read_training_checkpoint(
         f"{unreadable}). Either the files are damaged, or there was not enough "
         "memory to read them, or the model, the optimizer or the random-number "
         "streams (rngs) differ from those that wrote them. To keep the trained "
-        "weights, load them with restore_intermediate() and train in another "
-        "checkpoint_dir."
+        "weights, load them with restore_intermediate() under experiment_id="
+        f"{experiment_id} and train with a new experiment_id."
     ) from error
 
 
-def move_training_steps_aside(checkpoint_dir, steps) -> list:
+def move_training_steps_aside(checkpoint_dir, experiment_id, steps) -> list:
     """
     Move training checkpoints that could not be read out of the way.
 
@@ -374,17 +393,22 @@ def move_training_steps_aside(checkpoint_dir, steps) -> list:
     ----------
     checkpoint_dir : str or os.PathLike
         Checkpoint directory of the training.
+    experiment_id : int
+        Experiment the training belongs to.
     steps : iterable of int
         The steps to move.
 
     Returns
     -------
     list of str
-        The new folders, ``<checkpoint_dir>/training_damaged/<step>``, with
+        The new folders,
+        ``<checkpoint_dir>/training_damaged/<experiment_id>/<step>``, with
         ``-1``, ``-2``, ... added if that name is taken.
     """
-    folder = _training_dir(checkpoint_dir)
-    aside = os.path.join(os.path.dirname(folder), DAMAGED_DIR)
+    folder = training_dir(checkpoint_dir, experiment_id)
+    aside = os.path.join(
+        os.path.abspath(checkpoint_dir), DAMAGED_DIR, str(experiment_id)
+    )
     moved = []
     for step in steps:
         os.makedirs(aside, exist_ok=True)

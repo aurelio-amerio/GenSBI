@@ -97,11 +97,11 @@ def _record_placement_before_loading(pipeline):
     before = {}
     load = pipeline._load_train_state
 
-    def recording(state):
+    def recording(state, extend_from=None):
         before.update(model=sh.sharding_of(pipeline.model),
                       ema_model=sh.sharding_of(pipeline.ema_model),
                       optimizer=sh.sharding_of(state.optimizer))
-        return load(state)
+        return load(state, extend_from)
 
     pipeline._load_train_state = recording
     return before

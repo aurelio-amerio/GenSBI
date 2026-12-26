@@ -196,6 +196,15 @@ def test_flow_pipeline_resumes(tmp_path):
     assert c_losses == a_losses
     _assert_trees_equal(_trees(c), _trees(a))  # includes the statistics
 
+    d = make("b")
+    d.training_config["experiment_id"] = 2
+    d.fit_standardization(theta + 3.0)
+    with pytest.warns(UserWarning, match="target: 8 -> 10"):
+        d.train(nnx.Rngs(1), nsteps=10, save_model=False, extend_from=1)
+    assert d.train_state.step == 10
+    for ours, theirs in zip((d.model, d.ema_model), (a.model, a.ema_model)):
+        assert jnp.array_equal(_get_std(ours).mean[...], _get_std(theirs).mean[...])
+
 
 def test_sample_shape(tmp_path):
     pipe = build_pipeline(checkpoint_dir=str(tmp_path))

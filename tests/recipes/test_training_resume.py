@@ -111,7 +111,7 @@ def test_checkpoint_every_is_an_alias_of_save_every(tmp_path):
     for key in ("save_every", "checkpoint_every"):
         _pipeline(tmp_path / key, **{key: 4}).train(nnx.Rngs(0), save_model=False)
         for folder in ("wip", "wip_ema"):
-            assert _steps(tmp_path / key / "ckpt" / folder) == [4, 8]
+            assert _steps(tmp_path / key / "ckpt" / folder / "1") == [4, 8]
 
 
 def test_equal_interval_keys_are_accepted(tmp_path):
@@ -183,7 +183,7 @@ def _train(pipeline, seed=0, **kwargs):
 def _progress(folder, pipeline):
     """Stored bookkeeping of the newest training checkpoint."""
     templates = {"model": nnx.state(pipeline.model)}
-    return read_training_checkpoint(folder / "ckpt", templates)[2]
+    return read_training_checkpoint(folder / "ckpt", 1, templates)[2]
 
 
 def _gensbi_warnings(record):
@@ -248,7 +248,7 @@ def test_switch_does_not_change_the_result(tmp_path):
     resumable = _train(b, checkpoint_training=True)  # the argument sets the switch
     _assert_trees_equal(_trees(b), _trees(a, optimizers[0]))
     assert resumable == ([float(x) for x in losses], [float(x) for x in val_losses])
-    assert latest_training_step(tmp_path / "b" / "ckpt") == 12
+    assert latest_training_step(tmp_path / "b" / "ckpt", 1) == 12
 
 
 def test_stored_random_keys_win(tmp_path):
@@ -284,23 +284,23 @@ def test_kill_between_checkpoints(tmp_path):
     )
     with pytest.raises(KeyboardInterrupt):
         _train(b)
-    assert _steps(tmp_path / "b" / "ckpt" / "training") == [4]
+    assert _steps(tmp_path / "b" / "ckpt" / "training" / "1") == [4]
     c = _resumable(tmp_path / "b", checkpoint_every=4)
     lc = _train(c)
     _assert_trees_equal(_trees(c), _trees(a))
     assert lc == la
-    assert _steps(tmp_path / "b" / "ckpt" / "training") == [8, 12]
+    assert _steps(tmp_path / "b" / "ckpt" / "training" / "1") == [8, 12]
 
 
 def test_progress_content(tmp_path):
-    p = _resumable(tmp_path, max_lr=np.float32(1e-3), experiment_id=np.int64(3))
+    p = _resumable(tmp_path, max_lr=np.float32(1e-3), experiment_id=np.int64(1))
     del p.training_config["val_error_ratio"]
     losses, val_losses = _train(p, stop_at=7)
     progress = _progress(tmp_path, p)
     assert progress["version"] == PROGRESS_VERSION
     assert (progress["step"], progress["target"]) == (7, 12)
     assert progress["stopped_early"] is False
-    assert progress["experiment_id"] == 3
+    assert "experiment_id" not in progress  # the folder tells it
     assert progress["loss_array"] == losses and len(losses) == 2
     assert progress["val_loss_array"] == val_losses
     assert set(progress["config"]) == set(COMPARED_KEYS)
@@ -314,7 +314,7 @@ def test_progress_content(tmp_path):
 def test_planned_stop_writes_no_final_checkpoint(tmp_path):
     p = _resumable(tmp_path)
     p.train(nnx.Rngs(0), stop_at=5)
-    assert (tmp_path / "ckpt" / "training" / "5").is_dir()
+    assert (tmp_path / "ckpt" / "training" / "1" / "5").is_dir()
     assert not (tmp_path / "ckpt" / "1").exists()
     assert p.train_state.step == 5 and p.train_state.finished is False
     samples = p.sample(jax.random.PRNGKey(0), np.ones((1, dim_cond, 2)), nsamples=3)
@@ -342,7 +342,7 @@ def test_stop_at_errors(tmp_path):
     _train(on, stop_at=5)
     with pytest.raises(ValueError, match="stop_at=3"):
         _train(_resumable(tmp_path), stop_at=3)
-    assert _steps(tmp_path / "ckpt" / "training") == [5]
+    assert _steps(tmp_path / "ckpt" / "training" / "1") == [5]
 
 
 def test_stop_at_the_step_reached_trains_nothing(tmp_path):
@@ -352,18 +352,18 @@ def test_stop_at_the_step_reached_trains_nothing(tmp_path):
     lc = c.train(nnx.Rngs(0), stop_at=5)
     _assert_trees_equal(_trees(c), _trees(b))
     assert lc == lb and c.train_state.step == 5
-    assert _steps(tmp_path / "ckpt" / "training") == [5]
+    assert _steps(tmp_path / "ckpt" / "training" / "1") == [5]
     assert not (tmp_path / "ckpt" / "1").exists()
 
 
 def test_stop_on_a_checkpoint_multiple(tmp_path):
     _train(_resumable(tmp_path, checkpoint_every=5), stop_at=5)
-    assert _steps(tmp_path / "ckpt" / "training") == [5]
+    assert _steps(tmp_path / "ckpt" / "training" / "1") == [5]
 
 
 def test_without_checkpoint_every_only_the_end_is_written(tmp_path):
     _train(_resumable(tmp_path))
-    assert _steps(tmp_path / "ckpt" / "training") == [12]
+    assert _steps(tmp_path / "ckpt" / "training" / "1") == [12]
 
 
 def test_early_stop_is_written_and_final(tmp_path):
@@ -371,7 +371,7 @@ def test_early_stop_is_written_and_final(tmp_path):
     config = dict(nsteps=20, val_every=1, early_stopping=True, val_error_ratio=0.0)
     p = _resumable(tmp_path, **config)
     losses = _train(p)
-    assert _steps(tmp_path / "ckpt" / "training") == [12]
+    assert _steps(tmp_path / "ckpt" / "training" / "1") == [12]
     assert _progress(tmp_path, p)["stopped_early"] is True
 
     again = _resumable(tmp_path, **config)
@@ -382,8 +382,8 @@ def test_early_stop_is_written_and_final(tmp_path):
 
 def test_switch_off_is_unchanged(tmp_path):
     _train(_pipeline(tmp_path, save_every=4))
-    assert _steps(tmp_path / "ckpt" / "wip") == [4, 8]
-    assert _steps(tmp_path / "ckpt" / "wip_ema") == [4, 8]
+    assert _steps(tmp_path / "ckpt" / "wip" / "1") == [4, 8]
+    assert _steps(tmp_path / "ckpt" / "wip_ema" / "1") == [4, 8]
     assert not (tmp_path / "ckpt" / "training").exists()
 
 
@@ -392,7 +392,7 @@ def test_switch_off_refuses_a_resumable_folder(tmp_path):
     rngs = nnx.Rngs(0)
     with pytest.raises(ValueError, match="checkpoint_training") as error:
         _pipeline(tmp_path).train(rngs)
-    assert str(tmp_path / "ckpt" / "training") in str(error.value)
+    assert str(tmp_path / "ckpt" / "training" / "1") in str(error.value)
     assert "checkpoint_dir" in str(error.value)
     assert int(rngs.default.count[...]) == 0
 
@@ -402,7 +402,7 @@ def test_wip_checkpoints_are_left_alone(tmp_path, capsys):
     capsys.readouterr()
     _train(_resumable(tmp_path, save_every=4), stop_at=5)
     assert "cannot be continued" in capsys.readouterr().out
-    assert _steps(tmp_path / "ckpt" / "wip") == [4, 8]
+    assert _steps(tmp_path / "ckpt" / "wip" / "1") == [4, 8]
     _train(_resumable(tmp_path, save_every=4))
     out = capsys.readouterr().out
     assert "cannot be continued" not in out and "step 5" in out
@@ -425,7 +425,7 @@ def test_non_finite_loss_writes_no_checkpoint(tmp_path):
     p.get_train_step_fn = diverging
     with pytest.raises(RuntimeError, match="step 6") as error:
         _train(p)
-    folder = tmp_path / "ckpt" / "training"
+    folder = tmp_path / "ckpt" / "training" / "1"
     assert str(folder) in str(error.value)
     assert "learning rate" in str(error.value) and "again" in str(error.value)
     assert _steps(folder) == [2, 4]
@@ -528,7 +528,7 @@ def test_loader_left_in_an_unknown_position_raises(tmp_path):
     with pytest.raises(RuntimeError, match="another dataset"):
         _train(_resumable(tmp_path, train_dataset=loader))
     assert loader.drawn == 0
-    assert _steps(tmp_path / "ckpt" / "training") == [5]
+    assert _steps(tmp_path / "ckpt" / "training" / "1") == [5]
 
 
 def test_stored_position_without_a_loader_that_takes_it_warns(tmp_path):
@@ -590,6 +590,15 @@ def test_finished_run_is_not_trained_again(tmp_path, capsys):
     assert samples.shape == (3, dim_obs, 2)
 
 
+def test_finished_run_saves_through_save_model(tmp_path):
+    _train(_resumable(tmp_path))
+    p = _resumable(tmp_path)
+    saved = []
+    p.save_model = saved.append  # as a subclass that saves more
+    p.train(nnx.Rngs(0))
+    assert saved == [1]
+
+
 @pytest.mark.parametrize("missing", ["1", "ema/1"])
 def test_finished_run_writes_a_missing_final_checkpoint(tmp_path, missing):
     # a job may be killed before the final checkpoint, or between its two halves
@@ -598,22 +607,16 @@ def test_finished_run_writes_a_missing_final_checkpoint(tmp_path, missing):
     shutil.rmtree(tmp_path / "ckpt" / missing)
     _train(_resumable(tmp_path))  # save_model=False leaves it missing
     assert not (tmp_path / "ckpt" / missing).exists()
-    _resumable(tmp_path).train(nnx.Rngs(0))
+    other = tmp_path / "ckpt" / ({"1": "ema/1", "ema/1": "1"}[missing])
+    before = _files(other)
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        _resumable(tmp_path).train(nnx.Rngs(0))
+    assert _gensbi_warnings(record) == [] and _files(other) == before
     restored = _pipeline(tmp_path)
     restored.restore_model()
     _assert_trees_equal(_weights(restored.model), _weights(a.model))
     _assert_trees_equal(_weights(restored.ema_model), _weights(a.ema_model))
-
-
-def test_finished_run_that_cannot_be_saved_warns(tmp_path):
-    a = _resumable(tmp_path)
-    _train(a)
-    a.save_model(experiment_id=5)
-    p = _resumable(tmp_path)
-    _forbid_save_model(p)
-    with pytest.warns(UserWarning, match="Use a higher experiment_id"):
-        p.train(nnx.Rngs(0))
-    assert not (tmp_path / "ckpt" / "1").exists()
 
 
 def test_finished_run_past_its_target_logs_both_numbers(tmp_path, capsys):
@@ -673,72 +676,7 @@ def test_run_that_stopped_early_stays_finished(tmp_path, capsys, nsteps):
     assert "stopped early" in out and "larger nsteps does not continue it" in out
     assert p.train_state.step == 12 and p.train_state.finished and validated == []
     _assert_trees_equal(_trees(p), _trees(a))  # the best weights, not the last
-    assert _steps(tmp_path / "ckpt" / "training") == [12]
-
-
-def test_extension_needs_a_new_experiment_id(tmp_path):
-    a = _resumable(tmp_path, experiment_id=1)
-    a.train(nnx.Rngs(0))
-    at_12 = _weights(a.model)
-
-    b = _resumable(tmp_path, experiment_id=1, nsteps=16)
-    with warnings.catch_warnings(record=True) as record:
-        warnings.simplefilter("always")
-        with pytest.raises(ValueError, match="experiment_id"):
-            b.train(nnx.Rngs(0))
-    assert _gensbi_warnings(record) == []  # nothing is trained with the new nsteps
-    assert b.train_state.step == 12
-    assert _steps(tmp_path / "ckpt" / "training") == [12]
-
-    c = _resumable(tmp_path, experiment_id=2, nsteps=16)
-    with pytest.warns(UserWarning, match=r"nsteps: 12 -> 16") as record:
-        c.train(nnx.Rngs(0))
-    assert len(_gensbi_warnings(record)) == 1
-    assert c.train_state.step == 16
-    assert (tmp_path / "ckpt" / "1").is_dir() and (tmp_path / "ckpt" / "2").is_dir()
-    c.restore_model(1)
-    _assert_trees_equal(_weights(c.model), at_12)
-
-
-@pytest.mark.parametrize("stop_at", [None, 5])  # 5: nothing is trained in the call
-def test_new_experiment_id_on_an_unfinished_run_warns(tmp_path, stop_at):
-    _train(_resumable(tmp_path), stop_at=5)
-    c = _resumable(tmp_path, experiment_id=2, max_lr=5e-3)
-    with pytest.warns(UserWarning, match="experiment_id=1") as record:
-        c.train(nnx.Rngs(1), stop_at=stop_at)
-    messages = _gensbi_warnings(record)
-    assert len(messages) == 1
-    assert "experiment_id=2" in messages[0] and "own checkpoint_dir" in messages[0]
-    # settings that are not used in this call are not reported
-    assert ("max_lr: 0.0001 -> 0.005" in messages[0]) is (stop_at is None)
-    assert c.train_state.step == (stop_at or 12)
-    assert (tmp_path / "ckpt" / "2").exists() is (stop_at is None)
-    if stop_at is None:  # from here on it is the training of experiment 2
-        with warnings.catch_warnings(record=True) as record:
-            warnings.simplefilter("always")
-            _resumable(tmp_path, experiment_id=2, max_lr=5e-3).train(nnx.Rngs(1))
-        assert _gensbi_warnings(record) == []
-
-
-@pytest.mark.parametrize("save_model", [True, False])
-def test_new_experiment_id_on_a_finished_run_raises(tmp_path, save_model):
-    _resumable(tmp_path).train(nnx.Rngs(0))
-    p = _resumable(tmp_path, experiment_id=2, max_lr=5e-3)
-    _forbid_save_model(p)
-    with pytest.raises(ValueError, match="experiment_id=2") as error:
-        p.train(nnx.Rngs(1), save_model=save_model)
-    for way_out in ("another checkpoint_dir", "larger nsteps", "experiment_id=1"):
-        assert way_out in str(error.value)
-    assert _steps(tmp_path / "ckpt") == [1]
-    assert _steps(tmp_path / "ckpt" / "training") == [12]
-
-
-def test_new_experiment_id_after_an_early_stop_raises(tmp_path):
-    config = dict(val_every=1, early_stopping=True, val_error_ratio=0.0)
-    _train(_resumable(tmp_path, nsteps=20, **config))
-    with pytest.raises(ValueError, match="another checkpoint_dir") as error:
-        _train(_resumable(tmp_path, nsteps=30, experiment_id=2, **config))
-    assert "nsteps" not in str(error.value)  # it would not help
+    assert _steps(tmp_path / "ckpt" / "training" / "1") == [12]
 
 
 def test_changed_settings_on_a_finished_run_warn(tmp_path):
@@ -779,29 +717,6 @@ def test_folders_with_a_number_in_their_name_are_not_final_checkpoints(tmp_path)
     _assert_trees_equal(_weights(restored.model), _weights(c.model))
 
 
-@pytest.mark.parametrize("left", ["both", "ema"])
-def test_lower_experiment_id_than_an_existing_one_raises(tmp_path, left):
-    _resumable(tmp_path).save_model(experiment_id=5)
-    if left == "ema":  # an old checkpoint removed by hand, but only one half
-        shutil.rmtree(tmp_path / "ckpt" / "5")
-    loader = _Loader()
-    p = _resumable(tmp_path, experiment_id=1, train_dataset=loader)
-    with pytest.raises(ValueError, match="experiment_id=1"):
-        p.train(nnx.Rngs(0))
-    assert loader.drawn == 0
-    assert not (tmp_path / "ckpt" / "training").exists()
-    # without a final checkpoint to write, there is nothing in the way
-    p.train(nnx.Rngs(0), save_model=False)
-    assert p.train_state.step == 12
-
-
-def test_switch_off_ignores_an_existing_final_checkpoint(tmp_path):
-    _pipeline(tmp_path).train(nnx.Rngs(0))
-    p = _pipeline(tmp_path)
-    p.train(nnx.Rngs(0))
-    assert p.train_state.step == 12
-
-
 def test_nsteps_argument_sets_the_target(tmp_path):
     a = _resumable(tmp_path)
     a.train(nnx.Rngs(0), nsteps=6)
@@ -810,7 +725,7 @@ def test_nsteps_argument_sets_the_target(tmp_path):
 
     b = _resumable(tmp_path, experiment_id=2)
     with pytest.warns(UserWarning, match=r"target: 6 -> 12"):
-        b.train(nnx.Rngs(0))
+        b.train(nnx.Rngs(0), extend_from=1)
     assert b.train_state.step == 12
     assert (tmp_path / "ckpt" / "2").is_dir()
 
@@ -819,7 +734,7 @@ def test_changed_optimizer_structure_raises_and_keeps_checkpoints(tmp_path):
     _train(_resumable(tmp_path, checkpoint_every=2, multistep=1), stop_at=4)
     with pytest.raises(ValueError, match="restore_intermediate"):
         _train(_resumable(tmp_path, checkpoint_every=2, multistep=2))
-    assert _steps(tmp_path / "ckpt" / "training") == [2, 4]
+    assert _steps(tmp_path / "ckpt" / "training" / "1") == [2, 4]
 
 
 @pytest.mark.parametrize("saved, current", [((), ("extra",)), (("extra",), ())])
@@ -831,7 +746,7 @@ def test_changed_rngs_streams_raise_and_keep_checkpoints(tmp_path, saved, curren
     p.train(rngs(saved), save_model=False, stop_at=4)
     with pytest.raises(ValueError, match="rngs"):
         _resumable(tmp_path).train(rngs(current), save_model=False)
-    assert _steps(tmp_path / "ckpt" / "training") == [2, 4]
+    assert _steps(tmp_path / "ckpt" / "training" / "1") == [2, 4]
     assert not (tmp_path / "ckpt" / "training_damaged").exists()
 
 
@@ -846,14 +761,261 @@ def test_newer_progress_version_raises(tmp_path, monkeypatch, capsys):
     with pytest.raises(ValueError, match=f"version {PROGRESS_VERSION + 1}"):
         _train(_resumable(tmp_path))
     assert "could not read" not in capsys.readouterr().out
-    assert _steps(tmp_path / "ckpt" / "training") == [3, 5]
+    assert _steps(tmp_path / "ckpt" / "training" / "1") == [3, 5]
 
 
 def test_start_without_a_checkpoint_is_logged(tmp_path, capsys):
     _train(_resumable(tmp_path), stop_at=5)
     out = capsys.readouterr().out
-    assert str(tmp_path / "ckpt" / "training") in out
+    assert str(tmp_path / "ckpt" / "training" / "1") in out
     assert "starts at step 0" in out
+
+
+# ---------------------------------------------------------------------------
+# one chain per experiment_id, extend_from
+# ---------------------------------------------------------------------------
+
+
+def _record(function, *args, **kwargs):
+    """Result of the call and the ``UserWarning``s GenSBI gave in it."""
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        result = function(*args, **kwargs)
+    return result, _gensbi_warnings(record)
+
+
+def test_two_experiments_take_turns_in_one_folder(tmp_path):
+    configs = {1: {}, 2: dict(max_lr=5e-3, nsteps=8)}
+
+    def make(folder, experiment_id):
+        return _resumable(folder, experiment_id=experiment_id, checkpoint_every=2,
+                          **configs[experiment_id])
+
+    alone, losses = {}, {}
+    for i in (1, 2):
+        alone[i] = make(tmp_path / f"alone{i}", i)
+        losses[i] = alone[i].train(nnx.Rngs(i))
+
+    folder = tmp_path / "shared"
+    make(folder, 1).train(nnx.Rngs(1), stop_at=5)
+    second = make(folder, 2)
+    assert _record(second.train, nnx.Rngs(2)) == (losses[2], [])
+    first = make(folder, 1)
+    assert _record(first.train, nnx.Rngs(7)) == (losses[1], [])
+
+    for i, ours in ((1, first), (2, second)):
+        _assert_trees_equal(_trees(ours), _trees(alone[i]))
+        restored = _pipeline(folder)
+        restored.restore_model(i)
+        _assert_trees_equal(_model_weights(restored), _model_weights(alone[i]))
+    _assert_weights_differ(_weights(first.model), _weights(second.model))
+    assert _steps(folder / "ckpt" / "training" / "1") == [10, 12]
+    assert _steps(folder / "ckpt" / "training" / "2") == [6, 8]
+
+
+def test_switch_off_is_refused_only_for_the_chain_of_this_id(tmp_path):
+    _train(_resumable(tmp_path), stop_at=5)
+    before = _files(tmp_path / "ckpt" / "training")
+    p = _pipeline(tmp_path, experiment_id=2)
+    p.train(nnx.Rngs(0))
+    assert p.train_state.step == 12 and _steps(tmp_path / "ckpt") == [2]
+    assert _files(tmp_path / "ckpt" / "training") == before
+
+
+def _extended_reference(folder):
+    """A run of 12 weight updates continued to 16 in its own chain."""
+    _train(_resumable(folder))
+    p = _resumable(folder, nsteps=16)
+    with pytest.warns(UserWarning, match="nsteps: 12 -> 16"):
+        losses = _train(p)
+    return p, losses
+
+
+def _extension(folder, **overrides):
+    return _resumable(
+        folder, **{"experiment_id": 2, "nsteps": 16, "checkpoint_every": 2, **overrides}
+    )
+
+
+def test_extension_writes_a_new_chain_and_changes_nothing_of_the_old(tmp_path, capsys):
+    reference, losses = _extended_reference(tmp_path / "a")
+    a = _resumable(tmp_path / "b")
+    a.train(nnx.Rngs(0))
+    ckpt = tmp_path / "b" / "ckpt"
+    old = [ckpt / "training" / "1", ckpt / "1", ckpt / "ema" / "1"]
+    before = [_files(folder) for folder in old]
+
+    b = _extension(tmp_path / "b")
+    result, messages = _record(b.train, nnx.Rngs(5), extend_from=1)
+    assert result == losses
+    assert len(messages) == 1 and "nsteps: 12 -> 16" in messages[0]
+    _assert_trees_equal(_trees(b), _trees(reference))
+    assert [_files(folder) for folder in old] == before
+    assert _steps(ckpt / "training" / "2") == [14, 16]
+    assert "experiment_id=1" in capsys.readouterr().out
+    for i, trained in ((1, a), (2, b)):
+        restored = _pipeline(tmp_path / "b")
+        restored.restore_model(i)
+        _assert_trees_equal(_model_weights(restored), _model_weights(trained))
+
+    # the same script again: finished
+    again = _extension(tmp_path / "b")
+    _forbid_save_model(again)
+    assert _record(again.train, nnx.Rngs(5), extend_from=1) == (losses, [])
+    assert "extend_from=1 is ignored" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("fail_at, written", [(2, []), (4, [14])])
+def test_killed_extension_is_continued_by_the_same_script(
+    tmp_path, capsys, fail_at, written
+):
+    reference, losses = _extended_reference(tmp_path / "a")
+    _resumable(tmp_path / "b").train(nnx.Rngs(0))
+    chain = tmp_path / "b" / "ckpt" / "training" / "2"
+    before = _files(chain.parent / "1")
+
+    killed = _extension(tmp_path / "b", train_dataset=_Loader(fail_at=fail_at))
+    with pytest.raises(KeyboardInterrupt), pytest.warns(UserWarning, match="nsteps"):
+        killed.train(nnx.Rngs(0), extend_from=1)
+    assert _steps(chain) == written
+    capsys.readouterr()
+
+    b = _extension(tmp_path / "b")
+    result, messages = _record(b.train, nnx.Rngs(0), extend_from=1)
+    assert result == losses
+    _assert_trees_equal(_trees(b), _trees(reference))
+    # compared with the chain that was loaded
+    assert len(messages) == (0 if written else 1)
+    assert ("extend_from=1 is ignored" in capsys.readouterr().out) is bool(written)
+    assert _steps(chain) == [14, 16] and _files(chain.parent / "1") == before
+    assert (tmp_path / "b" / "ckpt" / "2").is_dir()
+
+
+def test_unfinished_training_can_be_branched(tmp_path):
+    a = _resumable(tmp_path / "a")
+    la = _train(a)
+    _train(_resumable(tmp_path / "b"), stop_at=5)
+    branch = _resumable(tmp_path / "b", experiment_id=2)
+    assert _record(_train, branch, extend_from=1) == (la, [])
+    _assert_trees_equal(_trees(branch), _trees(a))
+    first = _resumable(tmp_path / "b")
+    assert _train(first) == la  # the first one goes on as well
+    _assert_trees_equal(_trees(first), _trees(a))
+
+
+@pytest.mark.parametrize(
+    "case, overrides, words",
+    [
+        ("off", dict(checkpoint_training=False), ["checkpoint_training"]),
+        ("own id", dict(experiment_id=1), ["extend_from=1", "own"]),
+        ("no chain", dict(extend_from=7), ["experiment_id=7", "no training checkpoint"]),
+        ("reached", dict(nsteps=10), ["12 weight updates", "10", "raise nsteps"]),
+        ("early stop", {}, ["stopped early", "load its weights", "new training"]),
+    ],
+)
+def test_extend_from_errors(tmp_path, case, overrides, words):
+    early = dict(val_every=1, early_stopping=True, val_error_ratio=0.0, nsteps=20)
+    _train(_resumable(tmp_path, **(early if case == "early stop" else {})))
+    assert _steps(tmp_path / "ckpt" / "training" / "1") == [12]
+    before = _files(tmp_path)
+
+    overrides = dict(overrides)
+    extend_from = overrides.pop("extend_from", 1)
+    loader = _Loader()
+    p = _extension(tmp_path, train_dataset=loader, **{"nsteps": 30, **overrides})
+    weights = _model_weights(p)
+    with pytest.raises(ValueError) as error:
+        p.train(nnx.Rngs(0), extend_from=extend_from)
+    for word in words:
+        assert word in str(error.value)
+    assert _files(tmp_path) == before
+    # nor is anything loaded, which a later call would start from
+    assert loader.drawn == 0
+    _assert_trees_equal(_model_weights(p), weights)
+
+
+def test_extend_from_reads_past_an_unreadable_checkpoint(tmp_path):
+    a = _resumable(tmp_path / "a", checkpoint_every=4)
+    _train(a)
+    _train(_resumable(tmp_path / "b", checkpoint_every=4))
+    chain = tmp_path / "b" / "ckpt" / "training" / "1"
+    assert _steps(chain) == [8, 12]
+    shutil.rmtree(chain / "12" / "optimizer")
+    before = _files(chain)
+
+    b = _resumable(tmp_path / "b", experiment_id=2)
+    _, messages = _record(_train, b, extend_from=1)
+    assert len(messages) == 1
+    assert "[12]" in messages[0] and "step 8" in messages[0]
+    _assert_trees_equal(_trees(b), _trees(a))
+    assert _files(chain) == before
+    assert not (tmp_path / "b" / "ckpt" / "training_damaged").exists()
+
+
+# ---------------------------------------------------------------------------
+# final checkpoints
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("left", ["both", "model", "ema"])
+def test_existing_final_checkpoint_refuses_the_training_of_its_id(tmp_path, left):
+    _resumable(tmp_path).save_model(experiment_id=1)
+    if left != "both":  # an old one removed by hand, but only one half
+        shutil.rmtree(tmp_path / "ckpt" / {"model": "ema/1", "ema": "1"}[left])
+    loader = _Loader()
+    p = _resumable(tmp_path, train_dataset=loader)
+    with pytest.raises(ValueError, match="experiment_id=1") as error:
+        p.train(nnx.Rngs(0))
+    for way_out in ("new experiment_id", "extend_from=1", "save_model=False", "remove"):
+        assert way_out in str(error.value)
+    assert loader.drawn == 0
+    assert not (tmp_path / "ckpt" / "training").exists()
+    # without a final checkpoint to write, there is nothing in the way
+    p.train(nnx.Rngs(0), save_model=False)
+    assert p.train_state.step == 12
+
+
+def test_higher_final_checkpoint_does_not_block_a_lower_id(tmp_path):
+    high = _pipeline(tmp_path)
+    high.model = DropoutConditionalModel(1)
+    high.save_model(experiment_id=5)
+    p = _resumable(tmp_path)
+    assert _record(p.train, nnx.Rngs(0))[1] == []
+    for experiment_id, saved in ((1, p), (5, high)):
+        restored = _pipeline(tmp_path)
+        restored.restore_model(experiment_id)
+        _assert_trees_equal(_model_weights(restored), _model_weights(saved))
+
+
+@pytest.mark.parametrize("left", ["both", "model", "ema"])
+def test_save_model_keeps_an_existing_final_checkpoint(tmp_path, capsys, left):
+    _pipeline(tmp_path).save_model()
+    assert "Saved model" in capsys.readouterr().out
+    if left != "both":
+        shutil.rmtree(tmp_path / "ckpt" / {"model": "ema/1", "ema": "1"}[left])
+    before = _files(tmp_path)
+    p = _pipeline(tmp_path)
+    p.model = DropoutConditionalModel(1)
+    _, messages = _record(p.save_model)
+    assert len(messages) == 1 and "experiment_id=1" in messages[0]
+    assert "another experiment_id" in messages[0] and "remove" in messages[0]
+    assert "Saved model" not in capsys.readouterr().out
+    assert _files(tmp_path) == before
+
+
+def test_switch_off_warns_about_an_existing_final_checkpoint_first(tmp_path):
+    _pipeline(tmp_path).train(nnx.Rngs(0))
+    before = _files(tmp_path)
+    killed = _pipeline(tmp_path, train_dataset=_Loader(fail_at=1))
+    with pytest.warns(UserWarning, match="experiment_id=1.*will not be saved"):
+        with pytest.raises(KeyboardInterrupt):
+            killed.train(nnx.Rngs(0))
+
+    p = _pipeline(tmp_path)
+    _, messages = _record(p.train, nnx.Rngs(1))
+    assert p.train_state.step == 12 and _files(tmp_path) == before
+    assert len(messages) == 2  # before the training and at its end
+    assert _record(_train, _pipeline(tmp_path))[1] == []  # save_model=False
 
 
 # ---------------------------------------------------------------------------
@@ -897,7 +1059,7 @@ def test_early_stop_after_a_resume_returns_the_best_weights(tmp_path):
 def test_best_weights_are_stored_only_with_early_stopping(tmp_path, early_stopping):
     _train(_resumable(tmp_path, early_stopping=early_stopping), stop_at=5)
     for name in ("best_model", "best_ema_model"):
-        item = tmp_path / "ckpt" / "training" / "5" / name
+        item = tmp_path / "ckpt" / "training" / "1" / "5" / name
         assert item.exists() is early_stopping
 
 
@@ -912,7 +1074,7 @@ def test_early_stopping_switched_on_starts_from_the_weights_at_the_resume(tmp_pa
     assert len(recorded) == 12
     s = c.train_state
     assert (s.stopped_early, s.step, s.counter, float(s.min_val)) == (True, 15, 11, 2.0)
-    assert (tmp_path / "ckpt" / "training" / "15" / "best_model").exists()
+    assert (tmp_path / "ckpt" / "training" / "1" / "15" / "best_model").exists()
     _assert_trees_equal(_params(c.model), _params(b.model))
     _assert_trees_equal(_params(c.ema_model), _params(b.ema_model))
 
@@ -931,7 +1093,7 @@ def test_early_stopping_switched_off_ignores_the_best_weights(tmp_path):
     a = _resumable(tmp_path / "a")
     la = _train(a)
     _train(_resumable(tmp_path / "b", early_stopping=True), stop_at=5)
-    folder = tmp_path / "b" / "ckpt" / "training"
+    folder = tmp_path / "b" / "ckpt" / "training" / "1"
     shutil.rmtree(folder / "5" / "best_model")  # so that reading it would fail
     c = _resumable(tmp_path / "b")
     with pytest.warns(UserWarning, match="early_stopping: True -> False"):
@@ -965,8 +1127,8 @@ def test_damaged_newest_checkpoint_in_a_run(tmp_path):
     a = _resumable(tmp_path / "a", checkpoint_every=4)
     la = _train(a)
     _train(_resumable(tmp_path / "b", checkpoint_every=4), stop_at=8)
-    folder = tmp_path / "b" / "ckpt" / "training"
-    aside = tmp_path / "b" / "ckpt" / "training_damaged"
+    folder = tmp_path / "b" / "ckpt" / "training" / "1"
+    aside = tmp_path / "b" / "ckpt" / "training_damaged" / "1"
     assert _steps(folder) == [4, 8]
     shutil.rmtree(folder / "8" / "optimizer")
 
@@ -990,7 +1152,7 @@ def test_damaged_newest_checkpoint_in_a_run(tmp_path):
     assert (aside / "8" / "model").is_dir()
 
     # what was moved aside is in nobody's way
-    assert latest_training_step(tmp_path / "b" / "ckpt") == 12
+    assert latest_training_step(tmp_path / "b" / "ckpt", 1) == 12
     again = _resumable(tmp_path / "b", checkpoint_every=4)
     assert _train(again) == la
     restored = _pipeline(tmp_path / "b")
@@ -1001,7 +1163,7 @@ def test_damaged_newest_checkpoint_in_a_run(tmp_path):
 @pytest.mark.parametrize("damage", ["progress", "all"])
 def test_incomplete_checkpoint_folder_is_moved_aside(tmp_path, damage):
     _train(_resumable(tmp_path, checkpoint_every=4), stop_at=8)
-    folder = tmp_path / "ckpt" / "training"
+    folder = tmp_path / "ckpt" / "training" / "1"
     if damage == "all":
         shutil.rmtree(folder / "8")
         (folder / "8").mkdir()
@@ -1011,14 +1173,14 @@ def test_incomplete_checkpoint_folder_is_moved_aside(tmp_path, damage):
     with pytest.warns(UserWarning, match="could not be read"):
         _train(c, stop_at=6)  # below the damaged step
     assert c.train_state.step == 6 and _steps(folder) == [4, 6]
-    assert _steps(tmp_path / "ckpt" / "training_damaged") == [8]
+    assert _steps(tmp_path / "ckpt" / "training_damaged" / "1") == [8]
 
 
 def test_a_single_read_error_loses_no_checkpoint(tmp_path, monkeypatch, capsys):
     a = _resumable(tmp_path / "a", checkpoint_every=4)
     la = _train(a)
     _train(_resumable(tmp_path / "b", checkpoint_every=4), stop_at=8)
-    folder = tmp_path / "b" / "ckpt" / "training"
+    folder = tmp_path / "b" / "ckpt" / "training" / "1"
     restore = ocp.CheckpointManager.restore
     failed = []
 
@@ -1037,7 +1199,7 @@ def test_a_single_read_error_loses_no_checkpoint(tmp_path, monkeypatch, capsys):
     # as the warning says: remove the newer ones and move it back
     shutil.rmtree(folder / "8")
     shutil.rmtree(folder / "10")
-    (tmp_path / "b" / "ckpt" / "training_damaged" / "8").rename(folder / "8")
+    (tmp_path / "b" / "ckpt" / "training_damaged" / "1" / "8").rename(folder / "8")
     capsys.readouterr()
     c = _resumable(tmp_path / "b", checkpoint_every=4)
     lc = _train(c)
@@ -1085,7 +1247,7 @@ def test_restore_intermediate_reads_a_training_checkpoint(tmp_path, damage):
     b = _resumable(tmp_path)
     _train(b, stop_at=5)
     if damage:  # only the weights are needed
-        shutil.rmtree(tmp_path / "ckpt" / "training" / "5" / damage)
+        shutil.rmtree(tmp_path / "ckpt" / "training" / "1" / "5" / damage)
     before = _files(tmp_path / "ckpt")
 
     c = _pipeline(tmp_path, train_dataset=None, val_dataset=None)
@@ -1112,7 +1274,7 @@ def test_restore_intermediate_at_a_given_step(tmp_path):
 def test_restore_intermediate_does_not_take_a_step_from_wip(tmp_path):
     _train(_pipeline(tmp_path, save_every=4))
     _train(_resumable(tmp_path), stop_at=5)
-    assert _steps(tmp_path / "ckpt" / "wip") == [4, 8]
+    assert _steps(tmp_path / "ckpt" / "wip" / "1") == [4, 8]
     with pytest.raises(FileNotFoundError, match="step 4"):
         _pipeline(tmp_path).restore_intermediate(step=4)
 
@@ -1148,6 +1310,125 @@ def test_restore_intermediate_still_reads_wip(tmp_path):
     assert c.restore_intermediate() == 8
     _assert_trees_equal(_model_weights(c), recorded[1])
     _assert_weights_differ(recorded[0], recorded[1])
+
+
+def _to_old_layout(folder):
+    """Move the ``wip`` checkpoints to where earlier GenSBI versions wrote them."""
+    for name in ("wip", "wip_ema"):
+        chain = folder / "ckpt" / name / "1"
+        for step in list(chain.iterdir()):
+            step.rename(chain.parent / f"moving-{step.name}")
+        chain.rmdir()
+        for step in list(chain.parent.glob("moving-*")):
+            step.rename(chain.parent / step.name.removeprefix("moving-"))
+
+
+def test_wip_checkpoints_of_two_ids_do_not_clear_each_other(tmp_path, capsys):
+    ckpt = tmp_path / "ckpt"
+    first = _pipeline(tmp_path, save_every=4)
+    recorded = _record_weights(first, "_save_intermediate_checkpoint")
+    _train(first)
+    (ckpt / "wip" / "1" / "notes").touch()
+    before = [_files(ckpt / name / "1") for name in ("wip", "wip_ema")]
+    capsys.readouterr()
+
+    second = _pipeline(tmp_path, save_every=5, experiment_id=2)
+    recorded_second = _record_weights(second, "_save_intermediate_checkpoint")
+    _train(second, seed=3)
+    assert "clearing" not in capsys.readouterr().out
+    assert [_files(ckpt / name / "1") for name in ("wip", "wip_ema")] == before
+    for experiment_id, step, weights in ((1, 8, recorded), (2, 10, recorded_second)):
+        c = _pipeline(tmp_path, experiment_id=experiment_id)
+        assert c.restore_intermediate() == step
+        _assert_trees_equal(_model_weights(c), weights[-1])
+
+    # the first one again: only its own are cleared
+    before = _files(ckpt / "wip" / "2")
+    _train(_pipeline(tmp_path, save_every=6))
+    assert "clearing 2 stale" in capsys.readouterr().out
+    for name in ("wip", "wip_ema"):
+        assert _steps(ckpt / name / "1") == [6]
+    assert (ckpt / "wip" / "1" / "notes").exists()
+    assert _files(ckpt / "wip" / "2") == before
+
+
+def test_restore_intermediate_is_per_experiment_id(tmp_path):
+    a = _resumable(tmp_path)
+    _train(a, stop_at=5)
+    b = _pipeline(tmp_path, save_every=4, experiment_id=2)
+    recorded = _record_weights(b, "_save_intermediate_checkpoint")
+    _train(b, seed=1)
+    c = _pipeline(tmp_path)
+    assert c.restore_intermediate() == 5
+    _assert_trees_equal(_model_weights(c), _model_weights(a))
+    c = _pipeline(tmp_path, experiment_id=2)
+    assert c.restore_intermediate(step=4) == 4
+    _assert_trees_equal(_model_weights(c), recorded[0])
+    with pytest.raises(FileNotFoundError, match="step 5"):
+        c.restore_intermediate(step=5)
+    with pytest.raises(FileNotFoundError, match="no intermediate checkpoint"):
+        _pipeline(tmp_path, experiment_id=3).restore_intermediate()
+
+
+@pytest.mark.parametrize("experiment_id", [1, 4, 8])  # 4 and 8 are also old steps
+def test_restore_intermediate_reads_the_old_wip_layout(tmp_path, capsys, experiment_id):
+    b = _pipeline(tmp_path, save_every=4)
+    recorded = _record_weights(b, "_save_intermediate_checkpoint")
+    _train(b)
+    _to_old_layout(tmp_path)
+    assert _steps(tmp_path / "ckpt" / "wip") == [4, 8]
+    before = _files(tmp_path)
+    capsys.readouterr()
+    for step, weights in ((None, recorded[1]), (4, recorded[0])):
+        c = _pipeline(tmp_path, experiment_id=experiment_id)
+        assert c.restore_intermediate(step=step) == (step or 8)
+        _assert_trees_equal(_model_weights(c), weights)
+        assert "no experiment_id" in capsys.readouterr().out
+    with pytest.raises(FileNotFoundError, match="step 5"):
+        c.restore_intermediate(step=5)
+    assert _files(tmp_path) == before
+
+
+def test_new_wip_checkpoints_beside_the_old_layout(tmp_path, capsys):
+    _train(_pipeline(tmp_path, save_every=4))
+    _to_old_layout(tmp_path)
+    ckpt = tmp_path / "ckpt"
+    old = [ckpt / name / step for name in ("wip", "wip_ema") for step in ("4", "8")]
+    before = [_files(folder) for folder in old]
+
+    # a higher id than the old steps, which is not to be taken for one of them
+    b = _pipeline(tmp_path, save_every=5, experiment_id=20)
+    recorded = _record_weights(b, "_save_intermediate_checkpoint")
+    capsys.readouterr()
+    _train(b, seed=1)
+    assert "clearing" not in capsys.readouterr().out
+    assert [_files(folder) for folder in old] == before
+    c = _pipeline(tmp_path, experiment_id=20)
+    assert c.restore_intermediate() == 10
+    _assert_trees_equal(_model_weights(c), recorded[-1])
+    assert "no experiment_id" not in capsys.readouterr().out
+    c = _pipeline(tmp_path, experiment_id=1)
+    assert c.restore_intermediate() == 8  # not 20
+    with pytest.raises(FileNotFoundError, match="step 20"):
+        c.restore_intermediate(step=20)
+
+
+def test_wip_folder_taken_by_an_old_step_is_refused(tmp_path):
+    _train(_pipeline(tmp_path, save_every=4))
+    _to_old_layout(tmp_path)
+    before = _files(tmp_path)
+    loader = _Loader()
+    p = _pipeline(tmp_path, save_every=4, experiment_id=8, train_dataset=loader)
+    with pytest.raises(ValueError, match="experiment_id=8") as error:
+        _train(p)
+    assert str(tmp_path / "ckpt" / "wip" / "8") in str(error.value)
+    assert loader.drawn == 0 and _files(tmp_path) == before
+    # nothing is in the way without intermediate weights
+    _train(_pipeline(tmp_path, experiment_id=8))
+    _train(_resumable(tmp_path, experiment_id=8))
+    assert _files(tmp_path / "ckpt" / "wip") == {
+        path: value for path, value in before.items() if "/wip/" in path
+    }
 
 
 def test_safetensors_after_a_resumed_run(tmp_path):
