@@ -57,7 +57,7 @@ For advanced use cases, you can use the unified pipelines (`ConditionalPipeline`
 - **Steps vs. Epochs**: Training runs for a fixed number of weight updates (`nsteps`), not epochs. This is common in generative modeling where datasets (like simulation outputs) might be effectively infinite.
 - **EMA (Exponential Moving Average)**: The pipeline maintains a shadow copy of the model weights using EMA. This version is smoother and often yields better generation results. It is saved in a separate `checkpoints/ema` folder.
 - **Early Stopping**: Validation runs every `val_every` weight updates. If the validation loss is above `val_error_ratio` times the best validation loss at 11 validations in a row, training stops early and the weights (model and EMA) with the best validation loss are restored. This also applies if the 11th one is the last validation of the run. The model you passed to the pipeline is updated in place. While early stopping is on, one extra copy of the model and EMA weights is kept in memory.
-- **Checkpointing**: Models are automatically saved to the `checkpoints` directory. Both the latest training state and the EMA state are preserved. To share a trained model as a single file, see [Sampling from a Weights File](/basics/inference).
+- **Checkpointing**: At the end of a training, the weights of the model and of its EMA copy are saved to the `checkpoints` directory. To share a trained model as a single file, see [Sampling from a Weights File](/basics/inference). To continue a training in a later job, see [Splitting a training across jobs](#splitting-a-training-across-jobs).
 
 ## Data Preprocessing
 
@@ -205,10 +205,12 @@ These are the standard hyperparameters available in `AbstractPipeline`:
 | `multistep`      | `1`             | **Gradient Accumulation**. Averages gradients over $N$ mini-batches for each weight update. |
 | `ema_decay`      | `0.999`         | Decay rate for the Exponential Moving Average.               |
 | `val_every`      | `100`           | How often to run validation.                                 |
-| `save_every`     | unset (off)     | How often to save an intermediate checkpoint under `checkpoint_dir/wip`. |
+| `checkpoint_every` | unset (off)   | How often to save an intermediate checkpoint: weights only under `checkpoint_dir/wip`, or the full training state under `checkpoint_dir/training` with `checkpoint_training`. |
+| `save_every`     | unset (off)     | The old name of `checkpoint_every`. Setting both to different values is an error. |
+| `checkpoint_training` | `False`    | Save what is needed to continue the training, and continue from it. See [Splitting a training across jobs](#splitting-a-training-across-jobs). |
 | `early_stopping` | `True`          | Whether to enable early stopping.                            |
 | `val_error_ratio` | `1.3`          | Threshold ratio of validation loss to best validation loss for incrementing the early-stopping counter. |
-| `checkpoint_dir` | `./checkpoints` | Directory to save model states. Created when something is first saved, or when training starts if `save_every` is set. |
+| `checkpoint_dir` | `./checkpoints` | Directory to save model states. Created when something is first saved, or when training starts if `checkpoint_every` or `checkpoint_training` is set. |
 
 These are the defaults of the `training_config` dictionary. A YAML config that leaves out a key gets the same value, except for `nsteps` (`30,000`), `max_lr` (`1e-3`), `min_lr` (`0` instead of `1e-6`) and `decay_transition` (`0.85`).
 
@@ -217,7 +219,7 @@ The step counts have these units, the same in a `training_config` dictionary and
 - `nsteps` (also `train(nsteps=...)`): weight updates.
 - `warmup_steps`: weight updates.
 - `val_every`: weight updates.
-- `save_every`: weight updates. Intermediate checkpoints are labelled with the weight-update index.
+- `checkpoint_every` (and `save_every`): weight updates. Intermediate checkpoints are labelled with the weight update (`wip`: its index, counted from 0; `training`: the number of updates completed).
 - `decay_transition`: fraction of `nsteps`.
 - `multistep`: mini-batches per weight update.
 
@@ -259,6 +261,140 @@ GenSBI ships with example YAML configuration files that demonstrate complete set
 
 Each file includes model architecture parameters, optimizer settings, and training hyperparameters. Use them as a starting point when configuring your own pipelines.
 
+## Splitting a training across jobs
+
+A batch system caps the length of a job and can kill it at any moment. With `checkpoint_training` on, the pipeline saves everything needed to continue a training, and a later job that runs the same script continues it. It is off by default.
+
+Set these keys in the `training` section of the config file:
+
+```yaml
+training:
+  nsteps: 400000
+  checkpoint_every: 2000      # weight updates; `save_every` stays as an alias
+  checkpoint_training: true   # the switch
+```
+
+The script needs nothing else:
+
+```python
+from flax import nnx
+from gensbi.recipes import Flux1FlowPipeline
+
+train_dataset = ...  # as above
+val_dataset = ...
+dim_obs = ...
+dim_cond = ...
+
+pipeline = Flux1FlowPipeline.init_pipeline_from_config(
+    train_dataset,
+    val_dataset,
+    dim_obs,
+    dim_cond,
+    config_path="config.yaml",
+    checkpoint_dir="./checkpoints",
+)
+
+# The first job starts the training, later jobs continue it
+pipeline.train(rngs=nnx.Rngs(0))
+```
+
+With a `training_config` dictionary, set the same keys in it. `train(..., checkpoint_training=True)` overrides the config value.
+
+A killed job loses at most `checkpoint_every` weight updates. Without `checkpoint_every`, the state is saved only at a planned stop and at the end of the training, so a killed job loses everything since the last of these. Set it.
+
+Keep the switch on in every job. With it off, `train()` raises a `ValueError` if `checkpoint_dir` holds training checkpoints, because it would start again from step 0. The `wip` checkpoints of a run without the switch hold only weights and cannot be continued. The experimental VAE pipelines have their own loop and do not support `checkpoint_training`.
+
+### What is saved
+
+Training checkpoints are written to `<checkpoint_dir>/training/`, one folder per step, labelled with the number of weight updates completed. The two newest are kept. Each holds:
+
+- the weights of the model and of the EMA model;
+- the state of the optimizer and of the EMA optimizer, including the position in the learning rate schedule;
+- the state of the random number generators;
+- with early stopping, the best weights so far;
+- the loss history, the early-stopping bookkeeping, the compared settings (see below) and, if the training loader can tell it, its position.
+
+A training checkpoint is about 4-5 times the size of the model weights, and about 7 times with early stopping (`multistep > 1` adds one more, for the accumulated gradients). Plan disk space for three of them, as a new one is written before the oldest is removed.
+
+A trained model is still weights only: the final checkpoint and the safetensors export do not change.
+
+### What is exact after a resume
+
+A resumed training ends like an uninterrupted one: the same weights, EMA weights, optimizer state, loss history and early-stopping result, up to the usual run-to-run differences of the hardware. This holds if the code, the config and the data are the same, and if the loaders give the same batches:
+
+- **Training loader.** The position of a `grain` iterator (any iterator with `get_state` and `set_state`) is saved and set again. For any other loader the order of the data is up to you. You can seed its shuffle with the step at which the job starts:
+
+  ```python
+  from gensbi.recipes import latest_training_step
+
+  # None if there is no training checkpoint yet
+  start = latest_training_step("./checkpoints") or 0
+  train_dataset = make_loader(seed=start)  # your own loader
+  ```
+
+  The run then does not repeat the data of the first job, but it is not identical to an uninterrupted run.
+- **Validation loader.** Its first batch is the validation batch. If it differs from the one of the checkpoint, you get a warning: the best validation loss and the early-stopping counter refer to the old batch.
+- **Random keys.** The saved state of the generators replaces that of the `rngs` you pass, so the seed of a later job has no effect.
+
+A non-finite training loss at the time of a save raises a `RuntimeError`. Nothing is written, so the earlier checkpoints are kept.
+
+### Changing settings between jobs
+
+The settings of the current job are used. If the number of weight updates of the run, `nsteps`, `warmup_steps`, `decay_transition`, `max_lr`, `min_lr`, `ema_decay`, `multistep`, `val_every`, `val_error_ratio` or `early_stopping` differs from the checkpoint, you get one warning that lists the differences.
+
+`early_stopping` can be switched on between jobs. The best weights are then counted from the resume on.
+
+A change to the model, to the kind of optimizer (including `multistep` from 1 to more than 1, or back) or to the streams of `rngs` cannot be continued: `train()` raises a `ValueError` and leaves the checkpoints in place. To keep the trained weights, load them with `restore_intermediate()` and train in another `checkpoint_dir`.
+
+### Finished runs and extensions
+
+A run is finished when it has reached `nsteps` (the argument of `train()`, else the config value) or when it stopped early. Calling `train()` on a finished run trains nothing: it loads the weights, writes the final checkpoint if it is missing (with `save_model=True`) and returns the loss history. So the same script can be resubmitted safely.
+
+To extend a run that reached its end, for example from 300k to 460k updates, raise `nsteps` and set a new, higher `experiment_id`:
+
+```yaml
+training:
+  nsteps: 460000       # was 300000
+  experiment_id: 2     # was 1
+  checkpoint_every: 2000
+  checkpoint_training: true
+```
+
+The warning about changed settings is expected. The new `experiment_id` keeps the old final checkpoint next to the new one; with the old one `train()` raises a `ValueError` before training.
+
+**The learning rate jumps back up.** The schedule is laid out from `training_config["nsteps"]`. A run that has reached the end of its schedule has decayed to `min_lr`, but in the schedule of 460k updates, step 300k is still before the decay (with `decay_transition: 0.8`, the decay starts at 368k). So the extension goes back to `max_lr` and decays again. The loss may rise at first, and the result is not that of a 460k run trained in one go. If you want to stay at `min_lr`, leave `training_config["nsteps"]` as it was and give the new length to the call instead: `pipeline.train(rngs, nsteps=460_000)`. Every later job of the extension must pass the same value.
+
+A run that stopped early is finished for good, also if the patience ran out on its last update. A larger `nsteps` does not continue it. To train it further, load its weights (`restore_model()` or `restore_intermediate()`), set another `checkpoint_dir` in `pipeline.training_config` and call `train()`, which starts a new run from these weights.
+
+### Stopping at a chosen step
+
+`stop_at` stops the training after that many weight updates in total, counting those of earlier jobs, for example to look at the partly trained model:
+
+```python
+pipeline.train(nnx.Rngs(0), stop_at=100_000)
+```
+
+The pipeline is then ready for sampling, and no final checkpoint is written. Call `train()` without `stop_at` to continue. `stop_at` needs `checkpoint_training`, must be below the length of the run and cannot be below the step already reached.
+
+After `train()`, `pipeline.train_state` holds the state of the training; its `step`, `finished` and `stopped_early` tell a planned stop from a finished run. It keeps the optimizer (and with early stopping the best weights) in memory. Set `pipeline.train_state = None` to free that memory, for example before sampling a large model.
+
+### Loading the weights of an unfinished run
+
+```python
+pipeline.restore_intermediate()           # the newest intermediate checkpoint
+pipeline.export_safetensors("model.safetensors")
+```
+
+`restore_intermediate` loads the model and EMA weights from `training/`, or from `wip` if there is no training checkpoint. It works on a pipeline built without data loaders.
+
+### Unreadable checkpoints
+
+If the newest training checkpoint cannot be read, the training continues from the one before it. The unreadable one is not deleted: it is moved to `<checkpoint_dir>/training_damaged/`, with a warning. Nothing cleans that folder, and each entry is a full checkpoint, so delete what you do not need.
+
+The read error may have been temporary, for example a file system problem. If an entry turns out to be readable and you want to continue from it, remove the newer checkpoints in `training/` and move it back there under its step number.
+
+If no checkpoint can be read, `train()` raises a `ValueError` and nothing is moved.
+
 ## Best Practices
 
 ### 1. Prefer Flow Matching over Diffusion
@@ -284,7 +420,7 @@ For example, if your GPU fits a batch of 128:
 - Set `training_config["multistep"] = 8`.
 - **Effective Batch Size** = $128 \times 8 = 1024$.
 
-Nothing else in the config needs changing. `nsteps`, `warmup_steps`, `val_every` and `save_every` count weight updates, so `multistep=8` gives the same number of weight updates and the same learning rate schedule on 8 times the data. The loop draws `nsteps * multistep` mini-batches from the training loader, and the progress bar counts mini-batches.
+Nothing else in the config needs changing. `nsteps`, `warmup_steps`, `val_every` and `checkpoint_every` count weight updates, so `multistep=8` gives the same number of weight updates and the same learning rate schedule on 8 times the data. The loop draws `nsteps * multistep` mini-batches from the training loader, and the progress bar counts mini-batches.
 
 ## Multi-device Training
 
@@ -321,7 +457,7 @@ If the options provided by `training_config` aren’t enough, you can subclass t
 
 ### Customizing the Optimizer
 
-Override `_get_optimizer` to change the optimization algorithm or schedule.
+Override `_get_optimizer` to change the optimization algorithm or schedule. [Resuming a training](#splitting-a-training-across-jobs) works unchanged.
 
 ```python
 import optax
@@ -358,193 +494,9 @@ class CustomFluxPipeline(Flux1FlowPipeline):
 
 ### Writing a New Training Loop
 
-If you need to change how batches are processed or add custom logging, override the `train` method. The code below is the loop of `AbstractPipeline.train`, with some comments shortened.
+If you need to change how batches are processed or add custom logging, override the `train` method. [Custom Training](/advanced/custom_training) shows a short loop that can be resumed, built on the same methods as `AbstractPipeline.train`; the full loop is in [`recipes/pipeline.py`](https://github.com/aurelio-amerio/GenSBI/blob/main/src/gensbi/recipes/pipeline.py).
 
-The step counts are weight updates, while `j` counts mini-batches, so validation, EMA updates and intermediate checkpoints run only on the last mini-batch of each group of `multistep`. Keep the best weights with `_snapshot_state`: `nnx.state(self.model)` alone returns the live variables, which keep changing as the model trains.
-
-```python
-import os
-import shutil
-from typing import Optional, Tuple
-
-import orbax.checkpoint as ocp
-from flax import nnx
-from tqdm import tqdm
-
-from gensbi.recipes.pipeline import _snapshot_state, ema_step
-from gensbi.recipes.utils import get_colored_value
-from gensbi.sharding import mesh_context
-
-def train(
-    self, rngs: nnx.Rngs, nsteps: Optional[int] = None, save_model=True
-) -> Tuple[list, list]:
-    """
-    Run the training loop for the model.
-    """
-    if self.train_dataset_iter is None or self.val_dataset_iter is None:
-        raise ValueError(
-            "train() needs data loaders, but this pipeline was built with "
-            "train_dataset=None or val_dataset=None (inference only)."
-        )
-
-    optimizer = self._get_optimizer()
-    ema_optimizer = self._get_ema_optimizer()
-    if self.mesh is not None:
-        # Optimizer state normally inherits the parameters' placement
-        # (optax zeros_like); this catches transforms that allocate with
-        # jnp.zeros(shape) instead.
-        self._shard(optimizer)
-        self._shard(ema_optimizer)
-
-    # The best weights so far. Only early stopping uses them, and they keep a
-    # second copy of the parameters in memory.
-    early_stopping = self.training_config["early_stopping"]
-    best_state = best_state_ema = None
-    if early_stopping:
-        best_state = _snapshot_state(self.model)
-        best_state_ema = _snapshot_state(self.ema_model)
-
-    loss_fn = self.get_loss_fn()
-
-    train_step = self.get_train_step_fn(loss_fn)
-    val_step = self.get_val_step_fn(loss_fn)
-
-    rng_val = rngs.val_step()
-    batch_val = self._prepare_batch(next(self.val_dataset_iter), "validation")
-    # Same mesh context as the loop below, so val_step compiles once.
-    with mesh_context(self.mesh):
-        min_val = val_step(self.model, batch_val, rng_val)
-
-    val_error_ratio = self.training_config.get("val_error_ratio", 1.3)
-    counter = 0
-    cmax = 10
-
-    loss_array = []
-    val_loss_array = []
-
-    self.model.train()
-    self.ema_model.train()
-
-    if nsteps is None:
-        nsteps = self.training_config["nsteps"]
-    val_every = self.training_config["val_every"]
-
-    experiment_id = self.training_config["experiment_id"]
-
-    # Periodic intermediate checkpoints, in `wip` / `wip_ema` (off by default)
-    save_every = self.training_config.get("save_every") or 0
-    intermediate_manager = None
-    intermediate_manager_ema = None
-    if save_every:
-        wip_dir = os.path.join(self.training_config["checkpoint_dir"], "wip")
-        wip_dir_ema = os.path.join(self.training_config["checkpoint_dir"], "wip_ema")
-
-        # Clear intermediates left by an earlier attempt
-        stale_steps = (
-            [d for d in os.listdir(wip_dir) if d.isdigit()]
-            if os.path.isdir(wip_dir) else []
-        )
-        if stale_steps:
-            shutil.rmtree(wip_dir)
-            if os.path.isdir(wip_dir_ema):
-                shutil.rmtree(wip_dir_ema)
-            tqdm.write(
-                f"clearing {len(stale_steps)} stale intermediate "
-                "checkpoints from a previous attempt"
-            )
-
-        os.makedirs(wip_dir, exist_ok=True)
-        os.makedirs(wip_dir_ema, exist_ok=True)
-        intermediate_manager = ocp.CheckpointManager(
-            wip_dir,
-            options=ocp.CheckpointManagerOptions(
-                max_to_keep=2,
-                keep_checkpoints_without_metrics=True,
-                create=True,
-            ),
-        )
-        intermediate_manager_ema = ocp.CheckpointManager(
-            wip_dir_ema,
-            options=ocp.CheckpointManagerOptions(
-                max_to_keep=2,
-                keep_checkpoints_without_metrics=True,
-                create=True,
-            ),
-        )
-
-    multistep = self.training_config["multistep"]
-    pbar = tqdm(range(nsteps * multistep))  # counts mini-batches
-    l_train = None
-    ratio = 0  # initialize ratio
-    l_val = min_val  # initialize l_val
-
-    try:
-        # The loop runs under the mesh (jax.set_mesh) so sharding
-        # constraints inside jitted steps resolve; a no-op without one.
-        with mesh_context(self.mesh):
-            for j in pbar:
-                u = j // multistep  # weight update this iteration belongs to
-                end_of_group = (j + 1) % multistep == 0  # the update is applied now
-
-                batch = self._prepare_batch(next(self.train_dataset_iter), "train")
-
-                loss = train_step(self.model, optimizer, batch, rngs.train_step())
-                # update the parameters ema
-                if end_of_group:
-                    ema_step(self.ema_model, self.model, ema_optimizer)
-
-                decay = 0.99
-
-                if j == 0:
-                    l_train = loss
-                else:
-                    l_train = decay * l_train + (1 - decay) * loss
-
-                if end_of_group and u > 0 and u % val_every == 0:
-                    l_val, ratio, min_val, best_state, best_state_ema, counter = (
-                        self._run_validation(
-                            val_step, batch_val, rng_val, min_val,
-                            best_state, best_state_ema, counter, val_error_ratio,
-                            loss_array, val_loss_array, l_train,
-                        )
-                    )
-
-                if end_of_group and save_every and u > 0 and u % save_every == 0:
-                    self._save_intermediate_checkpoint(
-                        intermediate_manager, intermediate_manager_ema, u
-                    )
-
-                # print stats
-                if j > 0 and j % 10 == 0:
-                    pbar.set_postfix(
-                        loss=f"{l_train:.4f}",
-                        ratio=get_colored_value(ratio, thresholds=(1.1, 1.3)),
-                        counter=counter,
-                        val_loss=f"{l_val:.4f}",
-                    )
-
-                if counter > cmax and early_stopping:
-                    print("Early stopping")
-                    self._restore_best_state(best_state, best_state_ema)
-                    break
-    finally:
-        # Runs on normal completion, early-stopping break, and any
-        # exception raised out of the loop, so a long-lived manager is
-        # never left open (and its writer thread pending) on a crash.
-        if intermediate_manager is not None:
-            intermediate_manager.close()
-            intermediate_manager_ema.close()
-
-    self.model.eval()
-    self.ema_model.eval()
-
-    if save_model:
-        self.save_model(experiment_id)
-
-    self._wrap_model()
-
-    return loss_array, val_loss_array
-```
+The step counts are weight updates, not mini-batches, so validation, EMA updates and checkpoints run only after the last mini-batch of each group of `multistep`. Keep the best weights with `_snapshot_state`: `nnx.state(self.model)` alone returns the live variables, which keep changing as the model trains.
 
 ## Further Help
 

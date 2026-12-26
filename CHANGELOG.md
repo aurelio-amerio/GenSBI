@@ -12,6 +12,23 @@ still bite code written against the first tutorials are collected in
 
 ## [Unreleased]
 
+### Added
+
+- Resumable training ([#61]): a training can be split across several jobs.
+  - `checkpoint_training` (config key and `train` argument, off by default):
+    save everything needed to continue the training under
+    `<checkpoint_dir>/training/`, and continue from the newest checkpoint there.
+  - `checkpoint_every` (config key): interval of the intermediate checkpoints,
+    in weight updates. `save_every` is its old name and still works.
+  - `train(stop_at=...)`: stop after this many weight updates in total.
+  - `pipeline.train_state`: the state of the last training (step, finished,
+    loss history, optimizers).
+  - `gensbi.recipes.latest_training_step`: step of the newest training
+    checkpoint in a `checkpoint_dir`.
+  - For subclasses with their own `train`: `_init_train_state`,
+    `_load_train_state`, `_save_train_state` and the module
+    `gensbi.recipes.training_checkpoint` (`TrainState` and related names).
+
 ### Breaking
 
 - Step counts are weight updates. This changes runs with `multistep > 1` only.
@@ -48,6 +65,10 @@ still bite code written against the first tutorials are collected in
   keeps one extra copy of the model and EMA weights in memory.
 - `save_safetensors` and `export_safetensors` create the parent folder of the
   file if it is missing.
+- `restore_intermediate` reads the training checkpoints in `training/` first,
+  and `wip` only if there are none.
+- `train()` raises a `ValueError` if `checkpoint_training` is off and
+  `checkpoint_dir` holds training checkpoints.
 
 ### Fixed
 
@@ -69,6 +90,7 @@ still bite code written against the first tutorials are collected in
 [#58]: https://github.com/aurelio-amerio/GenSBI/issues/58
 [#59]: https://github.com/aurelio-amerio/GenSBI/issues/59
 [#60]: https://github.com/aurelio-amerio/GenSBI/issues/60
+[#61]: https://github.com/aurelio-amerio/GenSBI/issues/61
 
 ## [0.5.4] - 2026-11-24
 
