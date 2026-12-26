@@ -22,7 +22,7 @@ still bite code written against the first tutorials are collected in
     in weight updates. `save_every` is its old name and still works.
   - `train(stop_at=...)`: stop after this many weight updates in total.
   - `pipeline.train_state`: the state of the last training (step, finished,
-    loss history, optimizers).
+    loss history; with `checkpoint_training` also the optimizers).
   - `gensbi.recipes.latest_training_step`: step of the newest training
     checkpoint in a `checkpoint_dir`.
   - For subclasses with their own `train`: `_init_train_state`,
@@ -82,8 +82,8 @@ still bite code written against the first tutorials are collected in
 - Early stopping had no effect if its condition was met at the last validation
   of a run: the last weights were kept.
 - Building a pipeline no longer creates `checkpoint_dir` ([#58]). It is created
-  when something is first saved, or when training starts if `save_every` is
-  set.
+  when something is first saved, or when training starts if `checkpoint_every`
+  (or `save_every`) or `checkpoint_training` is set.
 - TARP could be decided by a parameter that never varies in the test set
   ([#60]).
 

@@ -36,7 +36,7 @@ Your loop has to do these itself:
 - measure `state.min_val` when it is `None`;
 - close the manager (here with a `with` block).
 
-The following loop trains, validates and saves. It always writes training checkpoints, whatever `checkpoint_training` says. It has no early stopping, so use it with `early_stopping` set to `False`.
+The following loop trains, validates and saves. It always writes training checkpoints, whatever `checkpoint_training` says. It has no early stopping, so it raises a `ValueError` if `early_stopping` is on, which is the default: set it to `False` in the config.
 
 ```python
 import jax.numpy as jnp
@@ -51,6 +51,8 @@ from gensbi.sharding import mesh_context
 
 class MyPipeline(ConditionalPipeline):
     def train(self, rngs, nsteps=None):
+        if self.training_config["early_stopping"]:
+            raise ValueError("this loop has no early stopping: set it to False")
         if nsteps is None:
             nsteps = self.training_config["nsteps"]  # weight updates
         checkpoint_dir = self.training_config["checkpoint_dir"]
@@ -112,4 +114,4 @@ class MyPipeline(ConditionalPipeline):
 
 Call `pipeline.save_model()` after the training to write the final checkpoint.
 
-The other rules of `AbstractPipeline.train` live in that method and do not come with these three: a finished run is not recognised beyond the loop bounds above, a run that stopped early is not kept from training on, an existing final checkpoint is not checked (`save_model` silently skips an `experiment_id` that exists), and there is no warning about changed settings. Add the ones you need.
+The other rules of `AbstractPipeline.train` live in that method and do not come with these three: a finished run is not recognised beyond the loop bounds above, a run that stopped early is not kept from training on, an existing final checkpoint is not checked (`save_model` silently skips an `experiment_id` that exists), and neither changed settings nor another `experiment_id` are noticed. Add the ones you need.

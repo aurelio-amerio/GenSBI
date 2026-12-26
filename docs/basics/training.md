@@ -274,7 +274,7 @@ training:
   checkpoint_training: true   # the switch
 ```
 
-The script needs nothing else:
+Give every training its own `checkpoint_dir`: a new `experiment_id` alone does not start a new training (see "Finished runs and extensions" below). The script needs nothing else:
 
 ```python
 from flax import nnx
@@ -302,7 +302,7 @@ With a `training_config` dictionary, set the same keys in it. `train(..., checkp
 
 A killed job loses at most `checkpoint_every` weight updates. Without `checkpoint_every`, the state is saved only at a planned stop and at the end of the training, so a killed job loses everything since the last of these. Set it.
 
-Keep the switch on in every job. With it off, `train()` raises a `ValueError` if `checkpoint_dir` holds training checkpoints, because it would start again from step 0. The `wip` checkpoints of a run without the switch hold only weights and cannot be continued. The experimental VAE pipelines have their own loop and do not support `checkpoint_training`.
+Keep the switch on in every job. With it off, `train()` raises a `ValueError` if `checkpoint_dir` holds training checkpoints, because it would start again from step 0. The `wip` checkpoints of a run without the switch hold only weights and cannot be continued. The experimental VAE pipelines have their own loop and do not support `checkpoint_training`: they warn if it is on.
 
 ### What is saved
 
@@ -314,7 +314,7 @@ Training checkpoints are written to `<checkpoint_dir>/training/`, one folder per
 - with early stopping, the best weights so far;
 - the loss history, the early-stopping bookkeeping, the compared settings (see below) and, if the training loader can tell it, its position.
 
-A training checkpoint is about 4-5 times the size of the model weights, and about 7 times with early stopping (`multistep > 1` adds one more, for the accumulated gradients). Plan disk space for three of them, as a new one is written before the oldest is removed.
+A training checkpoint is about 4-5 times the size of the model weights, and about 7 times with early stopping (`multistep > 1` adds one more, for the accumulated gradients). Plan disk space for three of them, as a new one is written before the oldest is removed. The last two stay in `training/` after the end of the training. Once the final checkpoint exists and you plan no extension, you can delete the folder.
 
 A trained model is still weights only: the final checkpoint and the safetensors export do not change.
 
@@ -336,11 +336,13 @@ A resumed training ends like an uninterrupted one: the same weights, EMA weights
 - **Validation loader.** Its first batch is the validation batch. If it differs from the one of the checkpoint, you get a warning: the best validation loss and the early-stopping counter refer to the old batch.
 - **Random keys.** The saved state of the generators replaces that of the `rngs` you pass, so the seed of a later job has no effect.
 
-A non-finite training loss at the time of a save raises a `RuntimeError`. Nothing is written, so the earlier checkpoints are kept.
+A non-finite training loss at the time of a save raises a `RuntimeError`. Nothing is written, so the earlier checkpoints are kept. Check the data or lower the learning rate, then run the script again to continue from the last checkpoint.
 
 ### Changing settings between jobs
 
 The settings of the current job are used. If the number of weight updates of the run, `nsteps`, `warmup_steps`, `decay_transition`, `max_lr`, `min_lr`, `ema_decay`, `multistep`, `val_every`, `val_error_ratio` or `early_stopping` differs from the checkpoint, you get one warning that lists the differences.
+
+On a finished run (see the next section) nothing is trained, so changed settings have no effect. The warning then says so. If only the length of the run changed, there is no warning.
 
 `early_stopping` can be switched on between jobs. The best weights are then counted from the resume on.
 
@@ -360,11 +362,16 @@ training:
   checkpoint_training: true
 ```
 
-The warning about changed settings is expected. The new `experiment_id` keeps the old final checkpoint next to the new one; with the old one `train()` raises a `ValueError` before training.
+The warning about the changed settings and the new `experiment_id` is expected. The new `experiment_id` keeps the old final checkpoint next to the new one; with the old one `train()` raises a `ValueError` before training.
 
 **The learning rate jumps back up.** The schedule is laid out from `training_config["nsteps"]`. A run that has reached the end of its schedule has decayed to `min_lr`, but in the schedule of 460k updates, step 300k is still before the decay (with `decay_transition: 0.8`, the decay starts at 368k). So the extension goes back to `max_lr` and decays again. The loss may rise at first, and the result is not that of a 460k run trained in one go. If you want to stay at `min_lr`, leave `training_config["nsteps"]` as it was and give the new length to the call instead: `pipeline.train(rngs, nsteps=460_000)`. Every later job of the extension must pass the same value.
 
 A run that stopped early is finished for good, also if the patience ran out on its last update. A larger `nsteps` does not continue it. To train it further, load its weights (`restore_model()` or `restore_intermediate()`), set another `checkpoint_dir` in `pipeline.training_config` and call `train()`, which starts a new run from these weights.
+
+**One `checkpoint_dir` per training.** The pipeline continues whatever training is in `checkpoint_dir`, also if the `experiment_id` is another one, because an extension looks the same:
+
+- If updates remain, you get a warning, and the old training is continued and saved under the new `experiment_id`.
+- If the old training is finished, `train()` raises a `ValueError` and saves nothing. Use another `checkpoint_dir` for a new training, a larger `nsteps` for an extension (not possible after an early stop), or the old `experiment_id` to get the old model back.
 
 ### Stopping at a chosen step
 
@@ -376,7 +383,9 @@ pipeline.train(nnx.Rngs(0), stop_at=100_000)
 
 The pipeline is then ready for sampling, and no final checkpoint is written. Call `train()` without `stop_at` to continue. `stop_at` needs `checkpoint_training`, must be below the length of the run and cannot be below the step already reached.
 
-After `train()`, `pipeline.train_state` holds the state of the training; its `step`, `finished` and `stopped_early` tell a planned stop from a finished run. It keeps the optimizer (and with early stopping the best weights) in memory. Set `pipeline.train_state = None` to free that memory, for example before sampling a large model.
+After `train()`, `pipeline.train_state` holds the state of the training; its `step`, `finished` and `stopped_early` tell a planned stop from a finished run. With `checkpoint_training` on, it keeps the optimizer (and with early stopping the best weights) in memory. Set `pipeline.train_state = None` to free that memory, for example before sampling a large model. Without the switch these are dropped at the end of `train()`.
+
+With the switch on, the pipeline also keeps the validation batch in memory and uses the same one in every later call. A validation loader that you replace in the same pipeline object is therefore ignored: build a new pipeline to validate on other data.
 
 ### Loading the weights of an unfinished run
 
@@ -391,7 +400,7 @@ pipeline.export_safetensors("model.safetensors")
 
 If the newest training checkpoint cannot be read, the training continues from the one before it. The unreadable one is not deleted: it is moved to `<checkpoint_dir>/training_damaged/`, with a warning. Nothing cleans that folder, and each entry is a full checkpoint, so delete what you do not need.
 
-The read error may have been temporary, for example a file system problem. If an entry turns out to be readable and you want to continue from it, remove the newer checkpoints in `training/` and move it back there under its step number.
+The read error may have been temporary, for example a file system problem or not enough memory. If an entry turns out to be readable and you want to continue from it, remove the newer checkpoints in `training/` and move it back there under its step number.
 
 If no checkpoint can be read, `train()` raises a `ValueError` and nothing is moved.
 
@@ -496,7 +505,7 @@ class CustomFluxPipeline(Flux1FlowPipeline):
 
 If you need to change how batches are processed or add custom logging, override the `train` method. [Custom Training](/advanced/custom_training) shows a short loop that can be resumed, built on the same methods as `AbstractPipeline.train`; the full loop is in [`recipes/pipeline.py`](https://github.com/aurelio-amerio/GenSBI/blob/main/src/gensbi/recipes/pipeline.py).
 
-The step counts are weight updates, not mini-batches, so validation, EMA updates and checkpoints run only after the last mini-batch of each group of `multistep`. Keep the best weights with `_snapshot_state`: `nnx.state(self.model)` alone returns the live variables, which keep changing as the model trains.
+The step counts are weight updates, not mini-batches, so validation, EMA updates and checkpoints run only after the last mini-batch of each group of `multistep`. Keep the best weights with `_snapshot_state`: `nnx.state(self.model)` alone returns the live variables, which keep changing as the model trains. For early stopping, `_run_validation` does a validation step and updates the best weights and the patience counter, and `_restore_best_state` puts the best weights back into the models.
 
 ## Further Help
 
