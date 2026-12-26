@@ -38,6 +38,7 @@ The following tasks are planned for future development:
 - [x] Update lensing and GW notebooks to work on colab, and use relative paths (no hardcoded paths), assuming the notebook is being run from its own example directory
 - [x] make examples from the Flux1 Flux1Joint and Simformer pipelines
 - [x] rerun the examples from the example directory in gensbi, not only gensbi-examples
+- [x] Stop creating `checkpoint_dir` when a pipeline is built (#58).
 
 
 

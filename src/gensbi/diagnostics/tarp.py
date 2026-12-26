@@ -12,6 +12,8 @@
 # for uniformity instead of comparing the points of the binned curve. The
 # confidence panel is drawn from those values as well.
 # Reverted to single-pass implementation (no bootstrap).
+# 12-2026: bounds from the range of the truths and the 0.1%-99.9% range of the
+# samples; constant parameters are dropped.
 # --------------------------------------------------------------------------
 
 """
@@ -22,6 +24,7 @@ The TARP diagnostic is a global diagnostic which can be used to check a
 trained posterior against a set of true values of theta.
 """
 
+import warnings
 from typing import Callable, Optional, Tuple, Union
 from dataclasses import dataclass, field
 
@@ -134,6 +137,11 @@ def run_tarp(
     """
     Estimates coverage of samples given true values `thetas` with the TARP method.
 
+    The coverage guarantee holds only when the truths ``thetas`` are drawn from
+    the prior the posterior was trained under. A test set that fixes a
+    parameter, or covers only a narrow part of its prior, can make a calibrated
+    posterior look miscalibrated and the other way round.
+
     Reference
     ---------
     Lemos, Coogan et al. (2023). "Sampling-Based Accuracy Testing of Posterior Estimators for General Inference". https://arxiv.org/abs/2302.03026
@@ -147,14 +155,16 @@ def run_tarp(
     seed : int, optional
         Random seed for sampling reference points. Default is 1.
     references : Array, optional
-        Reference points for the coverage regions. If None, reference points are chosen uniformly from the parameter space.
+        Reference points for the coverage regions. If None, reference points are chosen
+        uniformly from the box described in the Notes.
     distance : Callable, optional
         Distance metric to use when computing the distance. Should accept two tensors and return distance values.
         Possible values: ``gensbi.diagnostics.metrics.l1`` or ``gensbi.diagnostics.metrics.l2``. ``l2`` is the default.
     num_bins : int, optional
         Number of bins to use for the credibility values. If None, then num_tarp_samples // 10 bins are used. Default is 30.
     z_score_theta : bool, optional
-        Whether to normalize parameters before coverage test. Default is True.
+        Whether to normalize parameters with the box described in the Notes before
+        the coverage test. Default is True.
     bootstrap : bool, optional
         Whether to use bootstrap to estimate uncertainties. Default is False.
     num_bootstrap : int, optional
@@ -166,6 +176,32 @@ def run_tarp(
         The expected coverage probability ``ecp`` (equation 4 of the paper) on the
         grid of credibility levels ``alpha`` (equation 2), with its mean and
         uncertainty band. Pass it to :func:`plot_tarp` or :func:`check_tarp`.
+
+    Raises
+    ------
+    ValueError
+        If ``posterior_samples`` does not have the expected shape, or if every
+        parameter is constant over the test set, as in a test set with a single
+        case.
+
+    Warns
+    -----
+    UserWarning
+        If a parameter is constant over the test set (zero range of its truths,
+        up to float tolerance). It is left out of the distance, so the result
+        says nothing about it.
+    UserWarning
+        If the truths of a parameter span less than the typical (median over the
+        test cases) posterior standard deviation, so they are probably not drawn
+        from the prior there. The result is not changed.
+
+    Notes
+    -----
+    In each parameter the box covers all truths and the range between the 0.1%
+    and 99.9% quantiles of the finite posterior samples, pooled over the test
+    cases. sbi uses the plain minimum and maximum of the samples instead; there,
+    a single far sample stretches the box, which shrinks that parameter in the
+    distance and can hide its miscalibration.
     """
     key = jax.random.PRNGKey(seed)
     thetas = jnp.asarray(thetas)
@@ -189,9 +225,39 @@ def run_tarp(
     if num_bins is None:
         num_bins = num_tarp_samples // 10
 
-    # Generate references once for non-bootstrap; bootstrap regenerates per iteration
-    if references is None and not bootstrap:
-        references = get_tarp_references(key, thetas)
+    constant = _constant_parameters(thetas)
+    if constant.all():
+        raise ValueError(
+            "Every parameter is constant over the test set, so TARP has nothing "
+            "to test. This is always so for a test set with a single case. Use "
+            "several cases, with truths drawn from the prior."
+        )
+    if constant.any():
+        warnings.warn(
+            f"Parameter(s) {np.flatnonzero(constant).tolist()} are constant over "
+            "the test set and are left out of TARP.",
+            UserWarning,
+            stacklevel=2,
+        )
+    keep = jnp.asarray(~constant)
+
+    finite = jnp.isfinite(posterior_samples)
+    posterior_width = np.asarray(
+        jnp.nanmedian(jnp.std(posterior_samples, axis=0, where=finite), axis=0)
+    )
+    narrow = ~constant & (np.ptp(np.asarray(thetas), axis=0) < posterior_width)
+    if narrow.any():
+        warnings.warn(
+            f"The truths of parameter(s) {np.flatnonzero(narrow).tolist()} span less "
+            "than the typical posterior width. The test set is probably not drawn "
+            "from the prior there, and TARP is only valid if it is.",
+            UserWarning,
+            stacklevel=2,
+        )
+
+    # One box for everything below, the bootstrap resamples included: the
+    # quantiles sort every sample, which is too slow to repeat per resample.
+    bounds = _get_tarp_bounds(thetas, posterior_samples)
 
     if references is not None:
         references = jnp.asarray(references)
@@ -199,14 +265,15 @@ def run_tarp(
     # One pass over the pairs as they are. Without bootstrap this is the result;
     # with bootstrap it provides the per-pair coverage values, which a resampled
     # set of pairs cannot.
-    ecp, alpha, coverage_values = _run_tarp_single(
-        key,
+    ecp, alpha, coverage_values = _compute_tarp(
         posterior_samples,
         thetas,
-        references,
+        _draw_references(key, thetas.shape, bounds) if references is None else references,
         distance,
         num_bins,
         z_score_theta,
+        keep,
+        bounds,
     )
 
     if not bootstrap:
@@ -238,6 +305,8 @@ def run_tarp(
         num_bins,
         z_score_theta,
         num_bootstrap,
+        keep,
+        bounds,
     )
 
     ecp_mean = jnp.mean(ecp, axis=0)
@@ -255,24 +324,6 @@ def run_tarp(
     )
 
 
-def _run_tarp_single(
-    rng_key: Array,
-    posterior_samples: Array,
-    thetas: Array,
-    references: Optional[Array],
-    distance: Callable,
-    num_bins: int,
-    z_score_theta: bool,
-) -> Tuple[Array, Array, Array]:
-    """Runs a single iteration of TARP."""
-    if references is None:
-        references = get_tarp_references(rng_key, thetas)
-
-    return _compute_tarp(
-        posterior_samples, thetas, references, distance, num_bins, z_score_theta
-    )
-
-
 def _run_tarp_bootstrap(
     rng_key: Array,
     posterior_samples: Array,
@@ -282,6 +333,8 @@ def _run_tarp_bootstrap(
     num_bins: int,
     z_score_theta: bool,
     num_bootstrap: int,
+    keep: Array,
+    bounds: Tuple[Array, Array],
 ) -> Tuple[Array, Array]:
     """Bootstrap TARP: resample (theta, posterior) pairs with replacement.
 
@@ -301,7 +354,7 @@ def _run_tarp_bootstrap(
         boot_thetas = thetas[idx]
 
         if references is None:
-            curr_references = get_tarp_references(rng_ref, boot_thetas)
+            curr_references = _draw_references(rng_ref, thetas.shape, bounds)
         else:
             curr_references = references
 
@@ -312,6 +365,8 @@ def _run_tarp_bootstrap(
             distance,
             num_bins,
             z_score_theta,
+            keep,
+            bounds,
         )
         return carry, (ecp, alpha)
 
@@ -327,9 +382,11 @@ def _compute_tarp(
     posterior_samples: Array,
     thetas: Array,
     references: Array,
-    distance: Callable = l2,
-    num_bins: Optional[int] = 30,
-    z_score_theta: bool = False,
+    distance: Callable,
+    num_bins: int,
+    z_score_theta: bool,
+    keep: Array,
+    bounds: Tuple[Array, Array],
 ) -> Tuple[Array, Array, Array]:
     """
     Core TARP computation (JIT-compiled).
@@ -341,20 +398,29 @@ def _compute_tarp(
     (Algorithm 2, Eq. 4 in Lemos et al.). Under perfect calibration,
     f_i ~ Uniform(0, 1), so the empirical CDF of {f_i} should follow the
     diagonal.
+
+    ``keep``, shape ``(dim_theta,)``, is True for the parameters that enter the
+    distance and False for those left out. ``bounds`` is the box from
+    :func:`_get_tarp_bounds`, used if ``z_score_theta`` is True.
     """
     num_posterior_samples, num_tarp_samples, _ = posterior_samples.shape
 
     if z_score_theta:
-        # Normalize all arrays to [0, 1] per dimension so that the distance
+        # Map the box to [0, 1] per dimension in all arrays so that the distance
         # metric treats all dimensions equally. References must be normalized
         # with the same bounds as thetas.
-        lo = thetas.min(axis=0, keepdims=True)
-        hi = thetas.max(axis=0, keepdims=True)
+        lo, hi = bounds
         denom = hi - lo + 1e-10  # avoid division by zero for constant dimensions
 
         posterior_samples = (posterior_samples - lo) / denom
         thetas = (thetas - lo) / denom
         references = (references - lo) / denom
+
+    # A left-out parameter is set to zero in all three arrays, so it adds
+    # nothing to the distances, even if some of its draws are not finite.
+    posterior_samples = jnp.where(keep, posterior_samples, 0.0)
+    thetas = jnp.where(keep, thetas, 0.0)
+    references = jnp.where(keep, references, 0.0)
 
     # For each simulation i, compute f_i = |{s : d(r_i, s) < d(r_i, θ_i)}| / N_post.
     # f_i is the fraction of posterior samples closer to the reference than
@@ -380,11 +446,68 @@ def _compute_tarp(
     return ecp, alpha_grid, coverage_values
 
 
-def get_tarp_references(key, thetas: Array) -> Array:
-    """Sample reference points uniformly from the bounding box of theta."""
+def _constant_parameters(thetas: Array) -> np.ndarray:
+    """True for each parameter whose truth does not vary over the test set."""
+    thetas = np.asarray(thetas)
+    return np.ptp(thetas, axis=0) <= 1e-6 * np.abs(thetas).max(axis=0)
+
+
+def _get_tarp_bounds(
+    thetas: Array, posterior_samples: Optional[Array] = None
+) -> Tuple[Array, Array]:
+    """Per-parameter bounds of the box used for rescaling and for the references.
+
+    The box covers all truths and, if given, the 0.1% to 99.9% range of the
+    finite posterior samples, pooled over the test cases. Unlike a plain min and
+    max, it does not depend on a single far or non-finite sample.
+    """
     lo = thetas.min(axis=0)
     hi = thetas.max(axis=0)
-    return jax.random.uniform(key, thetas.shape, minval=lo, maxval=hi)
+    if posterior_samples is not None:
+        finite = jnp.isfinite(posterior_samples)
+        q_lo, q_hi = jnp.nanquantile(
+            jnp.where(finite, posterior_samples, jnp.nan),
+            jnp.array([0.001, 0.999]),
+            axis=(0, 1),
+        )
+        lo = jnp.minimum(lo, q_lo)
+        hi = jnp.maximum(hi, q_hi)
+    return lo, hi
+
+
+def _draw_references(
+    key: Array, shape: Tuple[int, ...], bounds: Tuple[Array, Array]
+) -> Array:
+    """Reference points, uniform in the box."""
+    lo, hi = bounds
+    return jax.random.uniform(key, shape, minval=lo, maxval=hi)
+
+
+def get_tarp_references(
+    key: Array, thetas: Array, posterior_samples: Optional[Array] = None
+) -> Array:
+    """
+    Sample reference points uniformly from a bounding box of the parameters.
+
+    Parameters
+    ----------
+    key : Array
+        JAX random key.
+    thetas : Array
+        True parameters. Shape: (num_tarp_samples, dim_theta).
+    posterior_samples : Array, optional
+        Posterior samples, shape (num_posterior_samples, num_tarp_samples,
+        dim_theta). If given, the box covers the range between their 0.1% and
+        99.9% quantiles as well as the truths, as in :func:`run_tarp`.
+
+    Returns
+    -------
+    Array
+        Reference points, with the shape of ``thetas``.
+    """
+    return _draw_references(
+        key, thetas.shape, _get_tarp_bounds(thetas, posterior_samples)
+    )
 
 
 def _randomised_coverage_values(result: TARPResult, seed: int) -> Optional[np.ndarray]:

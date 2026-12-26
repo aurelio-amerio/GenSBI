@@ -91,6 +91,12 @@ def test_save_writes_dotjoined_keys_and_metadata(tmp_path):
 
 
 # --- Task 2 tests ---
+def test_save_creates_missing_parent_folders(tmp_path):
+    path = tmp_path / "ckpt" / "sub" / "m.safetensors"
+    save_safetensors(_TinyNet(0), path)
+    assert path.is_file()
+
+
 def test_roundtrip_maf_fidelity_and_logprob(tmp_path):
     src = _make_maf(0)
     path = tmp_path / "m.safetensors"

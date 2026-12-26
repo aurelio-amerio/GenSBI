@@ -49,7 +49,7 @@ from gensbi.experimental.models.autoencoders import (
     AutoEncoder1D,
     AutoEncoder2D,
 )
-from gensbi.recipes.pipeline import ema_step, ModelEMA
+from gensbi.recipes.pipeline import ema_step, ModelEMA, _snapshot_state
 
 
 def parse_training_config(config_path: str):
@@ -75,8 +75,8 @@ def parse_training_config(config_path: str):
     multistep = train_params.get("multistep", 1)
     experiment_id = train_params.get("experiment_id", 1)
     early_stopping = train_params.get("early_stopping", True)
-    nsteps = train_params.get("nsteps", 30000) * multistep
-    val_every = train_params.get("val_every", 100) * multistep
+    nsteps = train_params.get("nsteps", 30000)
+    val_every = train_params.get("val_every", 100)
 
     # Optimizer parameters
     opt_params = config.get("optimizer", {})
@@ -211,8 +211,6 @@ class AbstractVAEPipeline:
             else 0.0
         )
 
-        os.makedirs(self.training_config["checkpoint_dir"], exist_ok=True)
-
         self.model = model_cls(self.params)
 
         self.ema_model = nnx.clone(self.model)
@@ -283,12 +281,12 @@ class AbstractVAEPipeline:
         Parameters
         ----------
         nsteps : int
-            Number of training steps.
+            Number of weight updates.
 
         Returns
         -------
         schedule : Callable
-            KL weight schedule function.
+            KL weight as a function of the weight-update index.
         """
         # schedule = linear_schedule(0.1, 1, nsteps)
         schedule = constant_schedule(0.1)
@@ -321,23 +319,24 @@ class AbstractVAEPipeline:
     #     optimizer = nnx.Optimizer(self.model, opt, wrt=nnx.Param)
     #     return optimizer
 
-    def _get_optimizer(self):
+    def _get_lr_schedule(self):
         """
-        Construct the optimizer for training, including learning rate scheduling and gradient clipping.
+        Construct the learning rate schedule: linear warm-up, constant, cosine decay.
+
+        ``training_config["warmup_steps"]`` and ``training_config["nsteps"]``
+        are counted in weight updates, as is the argument of the schedule.
 
         Returns
         -------
-        optimizer : nnx.Optimizer
-            The optimizer instance for the model.
+        schedule : optax.Schedule
+            Learning rate as a function of the weight-update index.
         """
-        warmup_steps = (
-            self.training_config["warmup_steps"] * self.training_config["multistep"]
-        )
+        warmup_steps = self.training_config["warmup_steps"]
         nsteps = self.training_config["nsteps"]
         max_lr = self.training_config["max_lr"]
         min_lr = self.training_config["min_lr"]
 
-        # we define the following schedule using join schedules: warmup for warmup_steps, then constant LR until 90% of the training steps, then cosine decay to min_lr
+        # we define the following schedule using join schedules: warmup for warmup_steps, then constant LR until decay_transition * nsteps, then cosine decay to min_lr
         decay_transition = self.training_config["decay_transition"]
 
         warmup_schedule = optax.linear_schedule(
@@ -357,6 +356,19 @@ class AbstractVAEPipeline:
             ],
             boundaries=[warmup_steps, int(decay_transition * nsteps)],
         )
+
+        return schedule
+
+    def _get_optimizer(self):
+        """
+        Construct the optimizer for training, including learning rate scheduling and gradient clipping.
+
+        Returns
+        -------
+        optimizer : nnx.Optimizer
+            The optimizer instance for the model.
+        """
+        schedule = self._get_lr_schedule()
 
         # define the weight decay mask to avoid applying weight decay to bias and norm parameters
         def decay_mask_fn(params):
@@ -563,7 +575,10 @@ class AbstractVAEPipeline:
         rngs : nnx.Rngs
             Random number generators for training/validation steps.
         nsteps : int, optional
-            Number of training steps. If None, uses the value from training config.
+            Number of weight updates; the loop runs
+            ``nsteps * training_config["multistep"]`` mini-batches. If None,
+            uses ``training_config["nsteps"]``. The learning rate schedule
+            always follows ``training_config["nsteps"]``.
         save_model : bool, optional
             Whether to save the model after training.
 
@@ -580,8 +595,13 @@ class AbstractVAEPipeline:
         optimizer = self._get_optimizer()
         ema_optimizer = self._get_ema_optimizer()
 
-        best_state = nnx.state(self.model)
-        best_state_ema = nnx.state(self.ema_model)
+        # The best weights so far. Only early stopping uses them, and they keep a
+        # second copy of the parameters in memory.
+        early_stopping = self.training_config["early_stopping"]
+        best_state = best_state_ema = None
+        if early_stopping:
+            best_state = _snapshot_state(self.model)
+            best_state_ema = _snapshot_state(self.ema_model)
 
         train_step = self.get_train_step_fn()
         val_step = self.get_val_step_fn()
@@ -598,26 +618,21 @@ class AbstractVAEPipeline:
 
         if nsteps is None:
             nsteps = self.training_config["nsteps"]
-        early_stopping = self.training_config["early_stopping"]
         val_every = self.training_config["val_every"]
 
         kl_schedule = self._get_kl_schedule(nsteps)
 
         experiment_id = self.training_config["experiment_id"]
 
-        pbar = tqdm(range(nsteps))
+        multistep = self.training_config["multistep"]
+        pbar = tqdm(range(nsteps * multistep))
         l_train = None
 
         for j in pbar:
-            if counter > cmax and early_stopping:
-                print("Early stopping")
-                graphdef = nnx.graphdef(self.model)
-                self.model = nnx.merge(graphdef, best_state)
-                self.ema_model = nnx.merge(graphdef, best_state_ema)
+            u = j // multistep  # weight update this iteration belongs to
+            end_of_group = (j + 1) % multistep == 0  # the update is applied now
 
-                break
-
-            kl_weight = kl_schedule(j)
+            kl_weight = kl_schedule(u)
 
             batch = next(self.train_dataset_iter)
 
@@ -625,7 +640,7 @@ class AbstractVAEPipeline:
                 self.model, optimizer, batch, rngs.train_step(), kl_weight
             )
             # update the parameters ema
-            if j % self.training_config["multistep"] == 0:
+            if end_of_group:
                 ema_step(self.ema_model, self.model, ema_optimizer)
 
             if j == 0:
@@ -633,7 +648,7 @@ class AbstractVAEPipeline:
             else:
                 l_train = 0.9 * l_train + 0.1 * loss
 
-            if j > 0 and j % val_every == 0:
+            if end_of_group and u > 0 and u % val_every == 0:
                 batch_val = next(self.val_dataset_iter)
                 l_val = val_step(self.model, batch_val, rngs.val_step(), kl_weight)
 
@@ -660,11 +675,19 @@ class AbstractVAEPipeline:
 
                 if l_val < min_val:
                     min_val = l_val
-                    best_state = nnx.state(self.model)
-                    best_state_ema = nnx.state(self.ema_model)
+                    if early_stopping:
+                        best_state = _snapshot_state(self.model)
+                        best_state_ema = _snapshot_state(self.ema_model)
 
                 l_val = 0
                 l_train = 0
+
+            if counter > cmax and early_stopping:
+                print("Early stopping")
+                # In place, so that the caller's references get them as well.
+                nnx.update(self.model, best_state)
+                nnx.update(self.ema_model, best_state_ema)
+                break
 
         self.model.eval(update_KL=False)
 

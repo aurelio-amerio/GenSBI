@@ -10,6 +10,66 @@ The changelog starts at 0.5.0. Breaking changes from earlier releases that
 still bite code written against the first tutorials are collected in
 [Migration notes](#migration-notes).
 
+## [Unreleased]
+
+### Breaking
+
+- Step counts are weight updates. This changes runs with `multistep > 1` only.
+  - `nsteps` and `val_every` in a dict `training_config`, and
+    `train(nsteps=...)`, used to count mini-batches. The same numbers now give
+    `multistep` times more mini-batches, and `multistep` times more
+    mini-batches between validations.
+  - `save_every`, in dict and YAML configs, used to count mini-batches.
+    Intermediate (`wip`) checkpoints are now `multistep` times further apart,
+    and their labels, which `restore_intermediate(step=...)` takes, are
+    weight-update indices.
+  - YAML configs keep the same run length and validation frequency.
+    `parse_training_config` (also the VAE one) no longer multiplies `nsteps`
+    and `val_every` by `multistep`, so `training_config` holds the values as
+    written.
+
+### Changed
+
+- TARP (`run_tarp`): the box used for rescaling and for the default reference
+  points now covers all truths and, in each parameter, the 0.1% to 99.9%
+  quantile range of the finite posterior samples. sbi uses their plain minimum
+  and maximum, which a single far sample can stretch until miscalibration in
+  that parameter is hidden. Numbers change where the samples reach beyond the
+  truths, and hardly at all otherwise.
+- TARP: a parameter whose truth is constant over the test set is left out of
+  the distance, with a `UserWarning`. `run_tarp` raises a `ValueError` if every
+  parameter is constant, which includes a test set of a single case.
+- TARP: `run_tarp` warns when the truths of a parameter span less than the
+  typical posterior width. The result is not changed.
+- `get_tarp_references` takes an optional `posterior_samples`; if given, the
+  references are drawn from the box that `run_tarp` uses.
+- Early stopping puts the best weights back into the model that was passed to
+  the pipeline, instead of building a new model object. While it is on, it
+  keeps one extra copy of the model and EMA weights in memory.
+- `save_safetensors` and `export_safetensors` create the parent folder of the
+  file if it is missing.
+
+### Fixed
+
+- The learning rate schedule was stretched by `multistep` ([#59]): warm-up
+  ended `multistep` times too late, and with the default `decay_transition`
+  the cosine decay was never reached.
+- With `multistep > 1` the EMA was updated on the first mini-batch of each
+  group, so it lagged by one weight update and never saw the last one.
+- Early stopping restored the latest weights instead of those with the best
+  validation loss.
+- Early stopping had no effect if its condition was met at the last validation
+  of a run: the last weights were kept.
+- Building a pipeline no longer creates `checkpoint_dir` ([#58]). It is created
+  when something is first saved, or when training starts if `save_every` is
+  set.
+- TARP could be decided by a parameter that never varies in the test set
+  ([#60]).
+
+[#58]: https://github.com/aurelio-amerio/GenSBI/issues/58
+[#59]: https://github.com/aurelio-amerio/GenSBI/issues/59
+[#60]: https://github.com/aurelio-amerio/GenSBI/issues/60
+
 ## [0.5.4] - 2026-11-24
 
 ### Added

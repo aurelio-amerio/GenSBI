@@ -163,6 +163,18 @@ def test_parse_training_config_ema_decay_in_optimizer():
     assert result["ema_decay"] == 0.123
 
 
+def test_parse_training_config_does_not_scale_steps_by_multistep(tmp_path):
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text(
+        "training:\n  nsteps: 10\n  val_every: 5\n  save_every: 4\n  multistep: 2\n"
+        "optimizer:\n  warmup_steps: 3\n"
+    )
+    tc = parse_training_config(str(cfg))
+    # the same numbers as in the YAML, i.e. what a dict config would hold
+    expected = dict(nsteps=10, val_every=5, save_every=4, warmup_steps=3, multistep=2)
+    assert {k: tc[k] for k in expected} == expected
+
+
 def test_resolve_embedding_ids_patch_size():
     # 2D strategy uses size -> 16/8 * 16/8 = 4 tokens
     ids, dim_ = _resolve_embedding_ids((16, 16), "rope2d", semantic_id=0, size=8)

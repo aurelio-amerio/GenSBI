@@ -61,6 +61,8 @@ These are the rules that are easy to break without noticing, because the thing t
 
 - **Third-party workarounds live in `src/gensbi/_compat.py`** (create it when one is needed; there are none at the moment). Each shim documents the upstream bug it works around and is written to be a no-op once the fix ships, so it can be deleted when the corresponding dependency floor is raised past it.
 
+- **Step counts** (`nsteps`, `warmup_steps`, `val_every`, `save_every`) are weight updates; `multistep` only sets how many mini-batches make one.
+
 - **Custom models follow a fixed call signature.** The pipelines call models positionally; see the [Custom Models](https://gensbi.com/advanced/custom_models.html) page before adding an architecture.
 
 ## Directory Structure
