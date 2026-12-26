@@ -20,7 +20,8 @@ still bite code written against the first tutorials are collected in
     `<checkpoint_dir>/training/<experiment_id>/`, and continue from the newest
     checkpoint there. A new `experiment_id` starts a new training.
   - `train(extend_from=...)`: train an existing `experiment_id` further under a
-    new one, which gets its own checkpoints and final model.
+    new one, which gets its own checkpoints and final model. It is not a config
+    key: `parse_training_config` raises a `ValueError` if a file has it.
   - `checkpoint_every` (config key): interval of the intermediate checkpoints,
     in weight updates. `save_every` is its old name and still works.
   - `train(stop_at=...)`: stop after this many weight updates in total.
@@ -98,6 +99,12 @@ still bite code written against the first tutorials are collected in
 - Building a pipeline no longer creates `checkpoint_dir` ([#58]). It is created
   when something is first saved, or when training starts if `checkpoint_every`
   (or `save_every`) or `checkpoint_training` is set.
+- A relative `checkpoint_dir`, such as `./checkpoints`, failed when the weights
+  were saved, which without intermediate checkpoints was after the whole
+  training. It now works for saving and restoring. The experimental VAE pipelines
+  still need an absolute path.
+- `restore_intermediate` failed if a job was killed between the saves of the
+  model and of the EMA model. It now uses the newest step that has both.
 - TARP could be decided by a parameter that never varies in the test set
   ([#60]).
 

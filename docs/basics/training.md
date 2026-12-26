@@ -377,10 +377,11 @@ pipeline.train(rngs=nnx.Rngs(0), extend_from=1)
 
 The training continues from the newest training checkpoint of experiment 1. Its new checkpoints and its final model are saved under experiment 2, and nothing of experiment 1 is changed. The warning about the changed settings is expected.
 
-- **Resubmit the same script.** Once experiment 2 has a training checkpoint of its own, it is continued from there and `extend_from` is ignored, with a line in the log. Keep `extend_from` in the script: without it, a job killed before the first checkpoint of experiment 2 would start a new training.
+- **Resubmit the same script.** Once experiment 2 has a training checkpoint of its own, it is continued from there and `extend_from` is ignored, with a line in the log. If experiment 2 is a training that did not start from experiment 1, you get a warning: use another `experiment_id`. Keep `extend_from` in the script: without it, a job killed before the first checkpoint of experiment 2 would start a new training.
+- **Not in the config file.** `extend_from` is an argument of `train()`. A config file with this key raises a `ValueError`.
 - **Data.** If you seed your own loader with `latest_training_step`, use the step of experiment 1 as long as experiment 2 has none.
 - **Branches.** Experiment 1 may also be unfinished. Both can then be trained on.
-- **What cannot be extended.** `train()` raises a `ValueError` if experiment 1 has no training checkpoint, stopped early, or has already reached `nsteps`. So keep its `training/1/` folder until you have extended it.
+- **What cannot be extended.** `train()` raises a `ValueError` if experiment 1 has no training checkpoint, stopped early, or has already reached `nsteps`. In the first two cases, load its weights and start a new training. So keep its `training/1/` folder until you have extended it.
 
 **The learning rate jumps back up.** The schedule is laid out from `training_config["nsteps"]`. A run that has reached the end of its schedule has decayed to `min_lr`, but in the schedule of 460k updates, step 300k is still before the decay (with `decay_transition: 0.8`, the decay starts at 368k). So the extension goes back to `max_lr` and decays again. The loss may rise at first, and the result is not that of a 460k run trained in one go. If you want to stay at `min_lr`, leave `training_config["nsteps"]` as it was and give the new length to the call instead: `pipeline.train(rngs, nsteps=460_000)`. Every later job of the extension must pass the same value.
 
@@ -388,7 +389,7 @@ A run that stopped early is finished for good, also if the patience ran out on i
 
 **Final models are never overwritten.** If there is already a final model under the `experiment_id`:
 
-- With `checkpoint_training` on, `train()` raises a `ValueError` before it trains, unless the run is finished or you pass `save_model=False`. Use a new `experiment_id` (with `extend_from` for an extension), or remove the old model, also under `ema/`.
+- With `checkpoint_training` on, `train()` raises a `ValueError` before it trains, unless the run is finished or you pass `save_model=False`. Use a new `experiment_id` (with `extend_from` for an extension), or remove the old model, also under `ema/`. A finished run prints that the existing model is kept. If a job was killed between saving the model and the EMA model, the finished run adds the missing one, but only if the other one holds its own weights; otherwise it warns and writes nothing.
 - With it off, you get a warning before the training. The training runs, but its model is not saved at the end, with a second warning.
 - `save_model()` keeps the old model and warns. The ids can be saved in any order.
 
@@ -400,7 +401,7 @@ A run that stopped early is finished for good, also if the patience ran out on i
 pipeline.train(nnx.Rngs(0), stop_at=100_000)
 ```
 
-The pipeline is then ready for sampling, and no final checkpoint is written. Call `train()` without `stop_at` to continue. `stop_at` needs `checkpoint_training`, must be below the length of the run and cannot be below the step already reached.
+The pipeline is then ready for sampling, and no final checkpoint is written. Call `train()` without `stop_at` to continue. `stop_at` needs `checkpoint_training`, must be below the length of the run and cannot be below the step already reached. An extension with `stop_at` equal to the step already reached trains nothing and writes nothing for the new `experiment_id`.
 
 After `train()`, `pipeline.train_state` holds the state of the training; its `step`, `finished` and `stopped_early` tell a planned stop from a finished run. With `checkpoint_training` on, it keeps the optimizer (and with early stopping the best weights) in memory. Set `pipeline.train_state = None` to free that memory, for example before sampling a large model. Without the switch these are dropped at the end of `train()`.
 
@@ -413,7 +414,7 @@ pipeline.restore_intermediate()           # the newest intermediate checkpoint
 pipeline.export_safetensors("model.safetensors")
 ```
 
-`restore_intermediate` loads the model and EMA weights of the current `experiment_id` from `training/<experiment_id>/`, or from `wip/<experiment_id>/` if there is no training checkpoint. It works on a pipeline built without data loaders.
+`restore_intermediate` loads the model and EMA weights of the current `experiment_id` from `training/<experiment_id>/`, or from `wip/<experiment_id>/` if there is no training checkpoint. It works on a pipeline built without data loaders. A step that a killed job saved only in `wip/` and not in `wip_ema/` is skipped.
 
 Earlier GenSBI versions wrote the intermediate weights of all experiments directly into `wip/` and `wip_ema/`. These are read if the `experiment_id` has no others, and a line is printed, as they do not tell their `experiment_id`. A new training leaves them alone. If the step of one of them equals the `experiment_id`, a training with `checkpoint_every` and without `checkpoint_training` raises a `ValueError`: move the old checkpoint away or use another id.
 
