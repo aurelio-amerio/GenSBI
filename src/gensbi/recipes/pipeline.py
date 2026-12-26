@@ -124,7 +124,7 @@ class ModelEMA(nnx.Optimizer):
     Exponential Moving Average (EMA) optimizer for maintaining a smoothed version of model parameters.
 
     This optimizer keeps an exponential moving average of the model parameters, which can help stabilize training
-    and improve evaluation performance. The EMA parameters are updated at each training step.
+    and improve evaluation performance. The training loop updates the EMA parameters after each weight update.
 
     Parameters
     ----------
@@ -578,23 +578,24 @@ class AbstractPipeline(abc.ABC):
         ema_optimizer = ModelEMA(self.ema_model, ema_tx)
         return ema_optimizer
 
-    def _get_optimizer(self):
+    def _get_lr_schedule(self):
         """
-        Construct the optimizer for training, including learning rate scheduling and gradient clipping.
+        Construct the learning rate schedule: linear warm-up, constant, cosine decay.
+
+        ``training_config["warmup_steps"]`` and ``training_config["nsteps"]``
+        are counted in weight updates, as is the argument of the schedule.
 
         Returns
         -------
-        optimizer : nnx.Optimizer
-            The optimizer instance for the model.
+        schedule : optax.Schedule
+            Learning rate as a function of the weight-update index.
         """
-        warmup_steps = (
-            self.training_config["warmup_steps"] * self.training_config["multistep"]
-        )
+        warmup_steps = self.training_config["warmup_steps"]
         nsteps = self.training_config["nsteps"]
         max_lr = self.training_config["max_lr"]
         min_lr = self.training_config["min_lr"]
 
-        # we define the following schedule using join schedules: warmup for warmup_steps, then constant LR until 90% of the training steps, then cosine decay to min_lr
+        # we define the following schedule using join schedules: warmup for warmup_steps, then constant LR until decay_transition * nsteps, then cosine decay to min_lr
         decay_transition = self.training_config["decay_transition"]
 
         warmup_schedule = optax.linear_schedule(
@@ -614,6 +615,19 @@ class AbstractPipeline(abc.ABC):
             ],
             boundaries=[warmup_steps, int(decay_transition * nsteps)],
         )
+
+        return schedule
+
+    def _get_optimizer(self):
+        """
+        Construct the optimizer for training, including learning rate scheduling and gradient clipping.
+
+        Returns
+        -------
+        optimizer : nnx.Optimizer
+            The optimizer instance for the model.
+        """
+        schedule = self._get_lr_schedule()
 
         # define the weight decay mask to avoid applying weight decay to bias and norm parameters
         def decay_mask_fn(params):
@@ -913,8 +927,9 @@ class AbstractPipeline(abc.ABC):
         Parameters
         ----------
         step : int, optional
-            Intermediate step to restore. If None (default), restores the
-            latest step found under ``wip``.
+            Intermediate checkpoint to restore, labelled by weight-update
+            index. If None (default), restores the latest one found under
+            ``wip``.
 
         Returns
         -------
@@ -1126,6 +1141,13 @@ class AbstractPipeline(abc.ABC):
         ----------
         rngs : nnx.Rngs
             Random number generators for training/validation steps.
+        nsteps : int, optional
+            Number of weight updates; the loop runs
+            ``nsteps * training_config["multistep"]`` mini-batches. If None
+            (default), uses ``training_config["nsteps"]``. The learning rate
+            schedule always follows ``training_config["nsteps"]``.
+        save_model : bool, optional
+            Whether to save the model after training. Default is True.
 
         Returns
         -------
@@ -1186,14 +1208,14 @@ class AbstractPipeline(abc.ABC):
 
         experiment_id = self.training_config["experiment_id"]
 
-        # Periodic intermediate checkpointing (training.save_every, steps):
+        # Periodic intermediate checkpointing (training.save_every, in weight updates):
         # a wall-time-killed job (e.g. the IFIC condor 48h cutoff) otherwise
         # loses the whole run, since save_model only runs after the loop
         # ends. Absent/None/0 keeps behavior byte-identical to before this
         # feature existed. Intermediates never touch the final-checkpoint
         # path/step key (self.training_config["checkpoint_dir"] /
         # experiment_id) that eval restores; they go to a separate `wip` /
-        # `wip_ema` subdirectory keyed by the actual step number, via
+        # `wip_ema` subdirectory keyed by the weight-update index, via
         # long-lived managers created once so max_to_keep=2 rotates old
         # intermediates away automatically.
         save_every = self.training_config.get("save_every") or 0
@@ -1245,7 +1267,8 @@ class AbstractPipeline(abc.ABC):
                 ),
             )
 
-        pbar = tqdm(range(nsteps))
+        multistep = self.training_config["multistep"]
+        pbar = tqdm(range(nsteps * multistep))  # counts mini-batches
         l_train = None
         ratio = 0  # initialize ratio
         l_val = min_val  # initialize l_val
@@ -1255,6 +1278,9 @@ class AbstractPipeline(abc.ABC):
             # constraints inside jitted steps resolve; a no-op without one.
             with mesh_context(self.mesh):
                 for j in pbar:
+                    u = j // multistep  # weight update this iteration belongs to
+                    end_of_group = (j + 1) % multistep == 0  # the update is applied now
+
                     if counter > cmax and early_stopping:
                         print("Early stopping")
                         self._restore_best_state(best_state, best_state_ema)
@@ -1264,7 +1290,7 @@ class AbstractPipeline(abc.ABC):
 
                     loss = train_step(self.model, optimizer, batch, rngs.train_step())
                     # update the parameters ema
-                    if j % self.training_config["multistep"] == 0:
+                    if end_of_group:
                         ema_step(self.ema_model, self.model, ema_optimizer)
 
                     decay = 0.99
@@ -1274,7 +1300,7 @@ class AbstractPipeline(abc.ABC):
                     else:
                         l_train = decay * l_train + (1 - decay) * loss
 
-                    if j > 0 and j % val_every == 0:
+                    if end_of_group and u > 0 and u % val_every == 0:
                         l_val, ratio, min_val, best_state, best_state_ema, counter = (
                             self._run_validation(
                                 val_step, batch_val, rng_val, min_val,
@@ -1283,9 +1309,9 @@ class AbstractPipeline(abc.ABC):
                             )
                         )
 
-                    if save_every and j > 0 and j % save_every == 0:
+                    if end_of_group and save_every and u > 0 and u % save_every == 0:
                         self._save_intermediate_checkpoint(
-                            intermediate_manager, intermediate_manager_ema, j
+                            intermediate_manager, intermediate_manager_ema, u
                         )
 
                     # print stats

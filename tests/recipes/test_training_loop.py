@@ -195,3 +195,97 @@ def test_no_early_stopping_keeps_the_last_weights(tmp_path):
 
     assert not _trees_equal(_params(pipeline.model), recorded[1])
     _assert_trees_equal(_params(pipeline.model), recorded[-1])
+
+
+# nsteps=20, warm-up of 2, decay from update 10 to update 20
+_SCHEDULE_CONFIG = dict(
+    nsteps=20, warmup_steps=2, decay_transition=0.5, max_lr=1e-3, min_lr=1e-5
+)
+
+
+@pytest.mark.parametrize("multistep", [1, 2])
+def test_lr_schedule_is_laid_out_in_weight_updates(tmp_path, multistep):
+    pipeline = _make_pipeline(tmp_path, multistep=multistep, **_SCHEDULE_CONFIG)
+    lr = pipeline._get_lr_schedule()
+    np.testing.assert_allclose(lr(1), 5.0005e-4, rtol=1e-4)  # half-way through warm-up
+    for u in (2, 9, 10):
+        np.testing.assert_allclose(lr(u), 1e-3, rtol=1e-6)  # constant until the decay
+    np.testing.assert_allclose(lr(15), 5.05e-4, rtol=1e-4)  # cosine mid-point
+    np.testing.assert_allclose(lr(20), 1e-5, rtol=1e-4)  # end of training
+
+
+@pytest.mark.parametrize("multistep", [1, 2])
+def test_optimizer_applies_the_schedule_once_per_weight_update(tmp_path, multistep):
+    # Under a constant gradient AdamW moves a 1-D parameter (no weight decay) by
+    # the learning rate, so each weight update shows the LR it was applied with.
+    pipeline = _make_pipeline(tmp_path, multistep=multistep, **_SCHEDULE_CONFIG)
+    optimizer = pipeline._get_optimizer()
+    grads = jax.tree.map(
+        lambda p: jnp.full_like(p, 1e-3),  # small enough not to be clipped
+        nnx.state(pipeline.model, nnx.Param),
+    )
+
+    applied = []
+    for _ in range(20):
+        before = float(pipeline.model.shift[...][0])
+        for _ in range(multistep):
+            optimizer.update(pipeline.model, grads)
+        applied.append(before - float(pipeline.model.shift[...][0]))
+
+    lr = pipeline._get_lr_schedule()
+    np.testing.assert_allclose(applied, [float(lr(u)) for u in range(20)], rtol=1e-3)
+
+
+def _spy_optimizers(pipeline):
+    """Record the optimizers ``train`` builds.
+
+    Returns two callables giving the optimizer and the EMA optimizer.
+    """
+    built = {}
+
+    def spy(name):
+        build = getattr(pipeline, name)
+
+        def wrapper():
+            built[name] = build()
+            return built[name]
+
+        setattr(pipeline, name, wrapper)
+        return lambda: built[name]
+
+    return spy("_get_optimizer"), spy("_get_ema_optimizer")
+
+
+@pytest.mark.parametrize("multistep", [1, 2, 3])
+def test_train_runs_nsteps_weight_updates(tmp_path, multistep):
+    pipeline = _make_pipeline(
+        tmp_path, val_every=1, early_stopping=False, multistep=multistep
+    )
+    opt, ema = _spy_optimizers(pipeline)
+    _, val_losses = pipeline.train(nnx.Rngs(0), nsteps=4, save_model=False)
+
+    assert int(opt().step[...]) == 4 * multistep  # loop iterations
+    assert int(ema().step[...]) == 4  # one EMA update per weight update
+    assert len(val_losses) == 3  # updates 1, 2, 3, whatever multistep is
+    if multistep > 1:
+        assert int(opt().opt_state.gradient_step[...]) == 4
+
+
+@pytest.mark.parametrize("multistep", [1, 2])
+def test_ema_sees_every_weight_update(tmp_path, multistep):
+    # without decay the EMA is a copy of the weights it was last updated from
+    pipeline = _make_pipeline(tmp_path, multistep=multistep, ema_decay=0.0)
+    pipeline.train(nnx.Rngs(0), nsteps=4, save_model=False)
+    _assert_trees_equal(_params(pipeline.ema_model), _params(pipeline.model))
+
+
+@pytest.mark.parametrize("multistep", [1, 2])
+def test_intermediate_checkpoints_are_labelled_by_weight_update(tmp_path, multistep):
+    pipeline = _make_pipeline(
+        tmp_path, early_stopping=False, multistep=multistep, save_every=2
+    )
+    pipeline.train(nnx.Rngs(0), nsteps=7, save_model=False)
+    wip = tmp_path / "ckpt" / "wip"
+    steps = sorted(int(d.name) for d in wip.iterdir() if d.name.isdigit())
+    assert steps == [4, 6]  # max_to_keep=2
+    assert pipeline.restore_intermediate() == 6

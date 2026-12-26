@@ -213,8 +213,11 @@ class ConditionalFlowPipeline(AbstractPipeline):
         rngs : nnx.Rngs
             Random number generators for training and validation steps.
         nsteps : int or None, optional
-            Number of training steps.  If ``None``, taken from
-            ``training_config["nsteps"]``.  Default is ``None``.
+            Number of weight updates; the loop runs
+            ``nsteps * training_config["multistep"]`` mini-batches.  If
+            ``None``, taken from ``training_config["nsteps"]``.  Default is
+            ``None``.  The learning rate schedule always follows
+            ``training_config["nsteps"]``.
         save_model : bool, optional
             If ``True`` (default), serialise the model to disk after
             training.

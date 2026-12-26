@@ -22,6 +22,7 @@ import grain
 from gensbi.experimental.models.autoencoders import AutoEncoderParams
 
 from gensbi.experimental.recipes import VAE1DPipeline, VAE2DPipeline
+from gensbi.experimental.recipes.vae_pipeline import parse_training_config
 
 
 df_train_1D = jax.random.normal(jax.random.PRNGKey(0), (1000, 128, 2))
@@ -181,8 +182,8 @@ def test_vae_build_does_not_create_checkpoint_dir(tmp_path):
     assert not (tmp_path / "ckpt").exists()
 
 
-@pytest.mark.experimental
-def test_vae_early_stopping_restores_the_best_weights(tmp_path):
+def _make_small_vae_pipeline(tmp_path, **config_overrides):
+    """Build a fresh, cheap ``VAE1DPipeline`` with overrides of the default config."""
     params = AutoEncoderParams(
         resolution=16,
         in_channels=2,
@@ -203,14 +204,16 @@ def test_vae_early_stopping_restores_the_best_weights(tmp_path):
         .batch(8)
     )
     training_config = VAE1DPipeline.get_default_training_config()
-    training_config.update(
-        checkpoint_dir=str(tmp_path / "ckpt"),
-        val_every=1,
-        max_lr=1e-3,
-        warmup_steps=1,
-        ema_decay=0.9,
+    training_config["checkpoint_dir"] = str(tmp_path / "ckpt")
+    training_config.update(config_overrides)
+    return VAE1DPipeline(dataset, dataset, params, training_config)
+
+
+@pytest.mark.experimental
+def test_vae_early_stopping_restores_the_best_weights(tmp_path):
+    pipeline = _make_small_vae_pipeline(
+        tmp_path, val_every=1, max_lr=1e-3, warmup_steps=1, ema_decay=0.9
     )
-    pipeline = VAE1DPipeline(dataset, dataset, params, training_config)
 
     def copy_params(model):
         return jax.tree.map(np.array, nnx.to_pure_dict(nnx.state(model, nnx.Param)))
@@ -235,3 +238,57 @@ def test_vae_early_stopping_restores_the_best_weights(tmp_path):
         final = copy_params(model)
         jax.tree.map(np.testing.assert_array_equal, final, best)
         assert not all(jax.tree.leaves(jax.tree.map(np.array_equal, final, last)))
+
+
+@pytest.mark.experimental
+@pytest.mark.parametrize("multistep", [1, 2])
+def test_vae_lr_schedule_is_laid_out_in_weight_updates(tmp_path, multistep):
+    pipeline = _make_small_vae_pipeline(
+        tmp_path,
+        multistep=multistep,
+        nsteps=20,
+        warmup_steps=2,
+        decay_transition=0.5,
+        max_lr=1e-3,
+        min_lr=1e-5,
+    )
+    lr = pipeline._get_lr_schedule()
+    np.testing.assert_allclose(lr(1), 5.0005e-4, rtol=1e-4)  # half-way through warm-up
+    for u in (2, 9, 10):
+        np.testing.assert_allclose(lr(u), 1e-3, rtol=1e-6)  # constant until the decay
+    np.testing.assert_allclose(lr(15), 5.05e-4, rtol=1e-4)  # cosine mid-point
+    np.testing.assert_allclose(lr(20), 1e-5, rtol=1e-4)  # end of training
+
+
+@pytest.mark.experimental
+def test_vae_train_runs_nsteps_weight_updates(tmp_path):
+    pipeline = _make_small_vae_pipeline(
+        tmp_path, multistep=2, val_every=1, early_stopping=False
+    )
+    built = {}
+    for name in ("_get_optimizer", "_get_ema_optimizer"):
+
+        def wrapper(name=name, build=getattr(pipeline, name)):
+            built[name] = build()
+            return built[name]
+
+        setattr(pipeline, name, wrapper)
+
+    _, val_losses = pipeline.train(nnx.Rngs(0), nsteps=2, save_model=False)
+
+    assert int(built["_get_optimizer"].step[...]) == 4  # loop iterations
+    assert int(built["_get_optimizer"].opt_state.gradient_step[...]) == 2
+    assert int(built["_get_ema_optimizer"].step[...]) == 2
+    assert len(val_losses) == 1  # weight update 1
+
+
+@pytest.mark.experimental
+def test_vae_parse_training_config_does_not_scale_steps_by_multistep(tmp_path):
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text(
+        "training:\n  nsteps: 10\n  val_every: 5\n  multistep: 2\n"
+        "optimizer:\n  warmup_steps: 3\n"
+    )
+    tc = parse_training_config(str(cfg))
+    expected = dict(nsteps=10, val_every=5, warmup_steps=3, multistep=2)
+    assert {k: tc[k] for k in expected} == expected

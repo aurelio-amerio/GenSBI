@@ -434,12 +434,12 @@ def parse_training_config(config_path: str):
     multistep = train_params.get("multistep", 1)
 
     training_config = {
-        "nsteps": train_params.get("nsteps", 30000) * multistep,
+        "nsteps": train_params.get("nsteps", 30000),
         "ema_decay": train_params.get("ema_decay", 0.999),
         "multistep": multistep,
         "experiment_id": train_params.get("experiment_id", 1),
         "early_stopping": train_params.get("early_stopping", True),
-        "val_every": train_params.get("val_every", 100) * multistep,
+        "val_every": train_params.get("val_every", 100),
         "val_error_ratio": train_params.get("val_error_ratio", 1.3),
         # Optional method-specific parameters (override strategy defaults)
         "sigma_min": train_params.get("sigma_min", 0.002),
