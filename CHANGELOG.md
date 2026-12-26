@@ -30,16 +30,19 @@ still bite code written against the first tutorials are collected in
 
 ### Changed
 
-- TARP (`run_tarp`): the bounds used for rescaling and for the default
-  reference points now cover the truths and the finite posterior samples
-  together, so numbers shift slightly.
+- TARP (`run_tarp`): the box used for rescaling and for the default reference
+  points now covers all truths and, in each parameter, the 0.1% to 99.9%
+  quantile range of the finite posterior samples. sbi uses their plain minimum
+  and maximum, which a single far sample can stretch until miscalibration in
+  that parameter is hidden. Numbers change where the samples reach beyond the
+  truths, and hardly at all otherwise.
 - TARP: a parameter whose truth is constant over the test set is left out of
   the distance, with a `UserWarning`. `run_tarp` raises a `ValueError` if every
   parameter is constant, which includes a test set of a single case.
 - TARP: `run_tarp` warns when the truths of a parameter span less than the
   typical posterior width. The result is not changed.
 - `get_tarp_references` takes an optional `posterior_samples`; if given, the
-  box the references are drawn from covers them too.
+  references are drawn from the box that `run_tarp` uses.
 - Early stopping puts the best weights back into the model that was passed to
   the pipeline, instead of building a new model object. While it is on, it
   keeps one extra copy of the model and EMA weights in memory.

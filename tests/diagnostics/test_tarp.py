@@ -453,3 +453,44 @@ def test_run_tarp_default_references_cover_the_joint_box():
     truths_only = with_references(get_tarp_references(key, thetas))
     np.testing.assert_array_equal(got, joint)
     assert np.abs(np.asarray(got - truths_only)).max() > 0.05
+
+
+def test_tarp_bounds_cover_the_truths_but_not_a_far_draw():
+    thetas, samples = _conjugate_gaussian_toy(scale=1.0)
+    thetas[0] = [-20.0, 20.0]  # a truth always counts, however far
+    lo, hi = _get_tarp_bounds(thetas, samples)
+    samples[0, 0] = [1e4, -1e4]
+    lo_far, hi_far = _get_tarp_bounds(thetas, samples)
+    assert lo[0] == lo_far[0] == -20.0 and hi[1] == hi_far[1] == 20.0
+    np.testing.assert_allclose(lo_far, lo, rtol=0.02)
+    np.testing.assert_allclose(hi_far, hi, rtol=0.02)
+
+
+@pytest.mark.parametrize("far", [None, 100.0, 1e4])
+@pytest.mark.parametrize("width, calibrated", [((0.5, 1.0), False), ((1.0, 1.0), True)])
+def test_tarp_verdict_survives_one_far_draw(far, width, calibrated):
+    # with a plain min/max box, the far draw hides that parameter 0 is too narrow
+    thetas, samples = _conjugate_gaussian_toy(
+        scale=np.array(width), num_sims=1000, num_post=500
+    )
+    if far is not None:
+        samples[0, 0, 0] = far
+    _, ks_pval = check_tarp(run_tarp(thetas, samples))
+    assert ks_pval > 1e-2 if calibrated else ks_pval < 1e-3
+
+
+def test_tarp_bootstrap_uses_the_box_of_the_full_test_set(monkeypatch):
+    calls = []
+
+    def get_bounds(*args):
+        calls.append(args)
+        return _get_tarp_bounds(*args)
+
+    monkeypatch.setattr("gensbi.diagnostics.tarp._get_tarp_bounds", get_bounds)
+    thetas, samples = _conjugate_gaussian_toy(scale=0.7)
+    clean = run_tarp(thetas, samples, bootstrap=True, num_bootstrap=4)
+    assert len(calls) == 1 and calls[0][1].shape == samples.shape
+
+    samples[0, 0, 0] = 1e4
+    result = run_tarp(thetas, samples, bootstrap=True, num_bootstrap=4)
+    np.testing.assert_allclose(result.ecp, clean.ecp, atol=0.02)
