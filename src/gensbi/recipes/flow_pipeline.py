@@ -242,7 +242,8 @@ class ConditionalFlowPipeline(AbstractPipeline):
         Raises
         ------
         ValueError, RuntimeError
-            As :meth:`AbstractPipeline.train`.
+            As :meth:`AbstractPipeline.train`, for example if an existing final
+            checkpoint would keep the new one from being written.
 
         Warns
         -----

@@ -4,6 +4,7 @@ import os
 
 os.environ["JAX_PLATFORMS"] = "cpu"
 
+import shutil
 import warnings
 
 import grain
@@ -211,6 +212,8 @@ def test_resumed_run_equals_uninterrupted(tmp_path, multistep):
         ours, theirs = getattr(c.train_state, name), getattr(a.train_state, name)
         assert ours == theirs and ours.dtype == theirs.dtype
     assert c.train_state.counter == a.train_state.counter
+    ema_steps = [int(p.train_state.ema_optimizer.step[...]) for p in (c, a)]
+    assert ema_steps == [12, 12]
     # only early stopping needs a second copy of the weights
     assert c.train_state.best_state is None and c.train_state.best_state_ema is None
 
@@ -524,3 +527,190 @@ def test_subclass_with_its_own_optimizer_resumes(tmp_path):
     lc = _train(c)
     _assert_trees_equal(_trees(c), _trees(a))
     assert lc == la
+
+
+# ---------------------------------------------------------------------------
+# finished runs, extension, changed config
+# ---------------------------------------------------------------------------
+
+
+def _weights(model):
+    return jax.tree.map(_host, nnx.to_pure_dict(nnx.state(model)))
+
+
+def _forbid_save_model(pipeline):
+    def save_model(experiment_id=None):
+        raise AssertionError("save_model was called")
+
+    pipeline.save_model = save_model
+
+
+def test_finished_run_is_not_trained_again(tmp_path, capsys):
+    a = _resumable(tmp_path)
+    la = a.train(nnx.Rngs(0))
+    capsys.readouterr()
+
+    b = _resumable(tmp_path)
+    _forbid_save_model(b)  # the final checkpoint is there
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        lb = b.train(nnx.Rngs(0))
+    assert _gensbi_warnings(record) == []
+    assert "reached its target of 12" in capsys.readouterr().out
+    assert lb == la and b.train_state.step == 12
+    assert int(b.train_state.optimizer.step[...]) == 12
+    _assert_trees_equal(_trees(b), _trees(a))
+    assert (tmp_path / "ckpt" / "1").is_dir()
+    samples = b.sample(jax.random.PRNGKey(0), np.ones((1, dim_cond, 2)), nsamples=3)
+    assert samples.shape == (3, dim_obs, 2)
+
+
+@pytest.mark.parametrize("missing", ["1", "ema/1"])
+def test_finished_run_writes_a_missing_final_checkpoint(tmp_path, missing):
+    # a job may be killed before the final checkpoint, or between its two halves
+    _resumable(tmp_path).train(nnx.Rngs(0))
+    shutil.rmtree(tmp_path / "ckpt" / missing)
+    _train(_resumable(tmp_path))  # save_model=False leaves it missing
+    assert not (tmp_path / "ckpt" / missing).exists()
+    p = _resumable(tmp_path)
+    p.train(nnx.Rngs(0))
+    assert (tmp_path / "ckpt" / "1").is_dir()
+    assert (tmp_path / "ckpt" / "ema" / "1").is_dir()
+
+
+def test_finished_run_that_cannot_be_saved_warns(tmp_path):
+    a = _resumable(tmp_path)
+    _train(a)
+    a.save_model(experiment_id=5)
+    p = _resumable(tmp_path)
+    _forbid_save_model(p)
+    with pytest.warns(UserWarning, match="experiment_id") as record:
+        p.train(nnx.Rngs(0))
+    assert "higher experiment_id" in str(record[0].message)
+    assert not (tmp_path / "ckpt" / "1").exists()
+
+
+def test_changed_nsteps_warns_and_continues(tmp_path):
+    _train(_resumable(tmp_path), stop_at=5)
+    c = _resumable(tmp_path, nsteps=16)
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        _train(c)
+    messages = _gensbi_warnings(record)
+    assert len(messages) == 1
+    assert "target: 12 -> 16" in messages[0] and "nsteps: 12 -> 16" in messages[0]
+    assert "max_lr" not in messages[0]
+    assert c.train_state.step == 16
+
+
+def test_no_changed_config_warning_when_nothing_is_trained(tmp_path):
+    _train(_resumable(tmp_path), stop_at=5)
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        _train(_resumable(tmp_path, max_lr=0.5), stop_at=5)
+    assert _gensbi_warnings(record) == []
+
+
+@pytest.mark.parametrize("nsteps", [20, 12])
+def test_run_that_stopped_early_stays_finished(tmp_path, capsys, nsteps):
+    # the patience ends at update 12, also when that is the last one
+    config = dict(val_every=1, early_stopping=True, val_error_ratio=0.0)
+    losses = _train(_resumable(tmp_path, nsteps=nsteps, **config))
+    capsys.readouterr()
+
+    p = _resumable(tmp_path, nsteps=30, **config)
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        assert _train(p) == losses
+    assert _gensbi_warnings(record) == []
+    out = capsys.readouterr().out
+    assert "stopped early" in out and "larger nsteps does not continue it" in out
+    assert p.train_state.step == 12 and p.train_state.finished
+    assert _steps(tmp_path / "ckpt" / "training") == [12]
+
+
+def test_extension_needs_a_new_experiment_id(tmp_path):
+    a = _resumable(tmp_path, experiment_id=1)
+    a.train(nnx.Rngs(0))
+    at_12 = _weights(a.model)
+
+    b = _resumable(tmp_path, experiment_id=1, nsteps=16)
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        with pytest.raises(ValueError, match="experiment_id"):
+            b.train(nnx.Rngs(0))
+    assert _gensbi_warnings(record) == []  # nothing is trained with the new nsteps
+    assert b.train_state.step == 12
+    assert _steps(tmp_path / "ckpt" / "training") == [12]
+
+    c = _resumable(tmp_path, experiment_id=2, nsteps=16)
+    with pytest.warns(UserWarning, match=r"nsteps: 12 -> 16"):
+        c.train(nnx.Rngs(0))
+    assert c.train_state.step == 16
+    assert (tmp_path / "ckpt" / "1").is_dir() and (tmp_path / "ckpt" / "2").is_dir()
+    c.restore_model(1)
+    _assert_trees_equal(_weights(c.model), at_12)
+
+
+@pytest.mark.parametrize("left", ["both", "ema"])
+def test_lower_experiment_id_than_an_existing_one_raises(tmp_path, left):
+    _resumable(tmp_path).save_model(experiment_id=5)
+    if left == "ema":  # an old checkpoint removed by hand, but only one half
+        shutil.rmtree(tmp_path / "ckpt" / "5")
+    loader = _Loader()
+    p = _resumable(tmp_path, experiment_id=1, train_dataset=loader)
+    with pytest.raises(ValueError, match="experiment_id=1"):
+        p.train(nnx.Rngs(0))
+    assert loader.drawn == 0
+    assert not (tmp_path / "ckpt" / "training").exists()
+    # without a final checkpoint to write, there is nothing in the way
+    p.train(nnx.Rngs(0), save_model=False)
+    assert p.train_state.step == 12
+
+
+def test_switch_off_ignores_an_existing_final_checkpoint(tmp_path):
+    _pipeline(tmp_path).train(nnx.Rngs(0))
+    p = _pipeline(tmp_path)
+    p.train(nnx.Rngs(0))
+    assert p.train_state.step == 12
+
+
+def test_nsteps_argument_sets_the_target(tmp_path):
+    a = _resumable(tmp_path)
+    a.train(nnx.Rngs(0), nsteps=6)
+    assert a.train_state.step == 6 and a.train_state.finished
+    assert (tmp_path / "ckpt" / "1").is_dir()
+
+    b = _resumable(tmp_path, experiment_id=2)
+    with pytest.warns(UserWarning, match=r"target: 6 -> 12"):
+        b.train(nnx.Rngs(0))
+    assert b.train_state.step == 12
+    assert (tmp_path / "ckpt" / "2").is_dir()
+
+
+def test_changed_optimizer_structure_raises_and_keeps_checkpoints(tmp_path):
+    _train(_resumable(tmp_path, checkpoint_every=2, multistep=1), stop_at=4)
+    with pytest.raises(ValueError, match="restore_intermediate"):
+        _train(_resumable(tmp_path, checkpoint_every=2, multistep=2))
+    assert _steps(tmp_path / "ckpt" / "training") == [2, 4]
+
+
+def test_newer_progress_version_raises(tmp_path, monkeypatch, capsys):
+    _train(_resumable(tmp_path), stop_at=3)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "gensbi.recipes.pipeline.PROGRESS_VERSION", PROGRESS_VERSION + 1
+        )
+        _train(_resumable(tmp_path), stop_at=5)
+    capsys.readouterr()
+    with pytest.raises(ValueError, match=f"version {PROGRESS_VERSION + 1}"):
+        _train(_resumable(tmp_path))
+    assert "could not read" not in capsys.readouterr().out
+    assert _steps(tmp_path / "ckpt" / "training") == [3, 5]
+
+
+def test_start_without_a_checkpoint_is_logged(tmp_path, capsys):
+    _train(_resumable(tmp_path), stop_at=5)
+    out = capsys.readouterr().out
+    assert str(tmp_path / "ckpt" / "training") in out
+    assert "starts at step 0" in out

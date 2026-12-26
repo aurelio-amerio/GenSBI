@@ -241,7 +241,9 @@ def read_training_checkpoint(
     FileNotFoundError
         If there is no training checkpoint, or none at ``step``.
     ValueError
-        If no checkpoint can be read with these templates.
+        If no checkpoint can be read with these templates, or if the newest one
+        that was looked at has a ``progress["version"]`` above
+        :data:`PROGRESS_VERSION`.
     """
     folder = _training_dir(checkpoint_dir)
     steps = _training_steps(checkpoint_dir)
@@ -267,21 +269,24 @@ def read_training_checkpoint(
                     candidate,
                     args=ocp.args.Composite(progress=ocp.args.JsonRestore()),
                 )["progress"]
-                wanted = dict(templates)
-                wanted.update(
-                    (name, template)
-                    for name, template in optional.items()
-                    if name in progress["items"]
-                )
-                restored = manager.restore(
-                    candidate,
-                    args=ocp.args.Composite(
-                        **{
-                            name: ocp.args.StandardRestore(item=template)
-                            for name, template in wanted.items()
-                        }
-                    ),
-                )
+                newer = progress.get("version", 0) > PROGRESS_VERSION
+                # a newer format may hold items that these templates do not fit
+                if not newer:
+                    wanted = dict(templates)
+                    wanted.update(
+                        (name, template)
+                        for name, template in optional.items()
+                        if name in progress["items"]
+                    )
+                    restored = manager.restore(
+                        candidate,
+                        args=ocp.args.Composite(
+                            **{
+                                name: ocp.args.StandardRestore(item=template)
+                                for name, template in wanted.items()
+                            }
+                        ),
+                    )
             except Exception as exc:  # orbax has no common error for a bad item
                 log(
                     f"could not read the training checkpoint at step {candidate} "
@@ -290,6 +295,14 @@ def read_training_checkpoint(
                 unreadable.append(candidate)
                 error = exc
                 continue
+            # not a damaged file, so no older step is tried in its place
+            if newer:
+                raise ValueError(
+                    f"the training checkpoint at step {candidate} under {folder} "
+                    f"has progress version {progress['version']}, and this GenSBI "
+                    f"reads up to version {PROGRESS_VERSION}: continue the training "
+                    "with the GenSBI that wrote it, or a later one"
+                )
             states = {name: restored[name] for name in wanted}
             return candidate, states, progress, unreadable
 
