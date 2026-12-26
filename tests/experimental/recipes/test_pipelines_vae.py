@@ -179,3 +179,59 @@ def test_vae_build_does_not_create_checkpoint_dir(tmp_path):
     )
 
     assert not (tmp_path / "ckpt").exists()
+
+
+@pytest.mark.experimental
+def test_vae_early_stopping_restores_the_best_weights(tmp_path):
+    params = AutoEncoderParams(
+        resolution=16,
+        in_channels=2,
+        ch=32,
+        out_ch=2,
+        ch_mult=[1, 2],
+        num_res_blocks=1,
+        z_channels=4,
+        scale_factor=1.0,
+        shift_factor=0.0,
+        rngs=nnx.Rngs(0),
+        param_dtype=jnp.float32,
+    )
+    dataset = (
+        grain.MapDataset.source(np.array(df_train_1D[:64, :16]))
+        .repeat()
+        .to_iter_dataset()
+        .batch(8)
+    )
+    training_config = VAE1DPipeline.get_default_training_config()
+    training_config.update(
+        checkpoint_dir=str(tmp_path / "ckpt"),
+        val_every=1,
+        max_lr=1e-3,
+        warmup_steps=1,
+        ema_decay=0.9,
+    )
+    pipeline = VAE1DPipeline(dataset, dataset, params, training_config)
+
+    def copy_params(model):
+        return jax.tree.map(np.array, nnx.to_pure_dict(nnx.state(model, nnx.Param)))
+
+    recorded = []  # (model, ema_model) parameters at each validation call
+
+    def val_step(model, batch, key, kl_weight):
+        # This pipeline counts a bad step when the validation loss exceeds the
+        # training loss by more than 10%, so all of these do. Call 0 is the
+        # pre-training loss, call 1 is the only improvement on it.
+        loss = 1e8 if len(recorded) == 1 else 1e9
+        recorded.append((copy_params(model), copy_params(pipeline.ema_model)))
+        return jnp.asarray(loss)
+
+    pipeline.get_val_step_fn = lambda: val_step
+    pipeline.train(nnx.Rngs(0), nsteps=30, save_model=False)
+
+    assert len(recorded) == 12  # stopped early
+    for model, best, last in zip(
+        (pipeline.model, pipeline.ema_model), recorded[1], recorded[-1]
+    ):
+        final = copy_params(model)
+        jax.tree.map(np.testing.assert_array_equal, final, best)
+        assert not all(jax.tree.leaves(jax.tree.map(np.array_equal, final, last)))

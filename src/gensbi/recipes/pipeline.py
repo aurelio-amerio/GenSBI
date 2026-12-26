@@ -75,6 +75,26 @@ def _warn_if_not_fp32_master_weights(model):
         )
 
 
+def _snapshot_state(module: nnx.Module) -> nnx.State:
+    """Full state of ``module``, detached from its live variables.
+
+    ``nnx.state`` alone returns the module's own variables, which keep
+    following the module as it trains.
+
+    Parameters
+    ----------
+    module : nnx.Module
+        Module to snapshot.
+
+    Returns
+    -------
+    nnx.State
+        State that later in-place updates of ``module`` leave unchanged. The
+        arrays themselves are immutable and are shared, not copied.
+    """
+    return nnx.state(nnx.clone(module))
+
+
 def _cast_state_to_target_dtypes(state: nnx.State, target_state: nnx.State) -> nnx.State:
     """Cast ``state``'s leaves to match ``target_state``'s dtypes, in place.
 
@@ -1091,8 +1111,8 @@ class AbstractPipeline(abc.ABC):
 
         if l_val < min_val:
             min_val = l_val
-            best_state = nnx.state(self.model)
-            best_state_ema = nnx.state(self.ema_model)
+            best_state = _snapshot_state(self.model)
+            best_state_ema = _snapshot_state(self.ema_model)
 
         return l_val, ratio, min_val, best_state, best_state_ema, counter
 
@@ -1135,8 +1155,8 @@ class AbstractPipeline(abc.ABC):
             self._shard(optimizer)
             self._shard(ema_optimizer)
 
-        best_state = nnx.state(self.model)
-        best_state_ema = nnx.state(self.ema_model)
+        best_state = _snapshot_state(self.model)
+        best_state_ema = _snapshot_state(self.ema_model)
 
         loss_fn = self.get_loss_fn()
 

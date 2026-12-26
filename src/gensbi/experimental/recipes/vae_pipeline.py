@@ -49,7 +49,7 @@ from gensbi.experimental.models.autoencoders import (
     AutoEncoder1D,
     AutoEncoder2D,
 )
-from gensbi.recipes.pipeline import ema_step, ModelEMA
+from gensbi.recipes.pipeline import ema_step, ModelEMA, _snapshot_state
 
 
 def parse_training_config(config_path: str):
@@ -578,8 +578,8 @@ class AbstractVAEPipeline:
         optimizer = self._get_optimizer()
         ema_optimizer = self._get_ema_optimizer()
 
-        best_state = nnx.state(self.model)
-        best_state_ema = nnx.state(self.ema_model)
+        best_state = _snapshot_state(self.model)
+        best_state_ema = _snapshot_state(self.ema_model)
 
         train_step = self.get_train_step_fn()
         val_step = self.get_val_step_fn()
@@ -658,8 +658,8 @@ class AbstractVAEPipeline:
 
                 if l_val < min_val:
                     min_val = l_val
-                    best_state = nnx.state(self.model)
-                    best_state_ema = nnx.state(self.ema_model)
+                    best_state = _snapshot_state(self.model)
+                    best_state_ema = _snapshot_state(self.ema_model)
 
                 l_val = 0
                 l_train = 0
