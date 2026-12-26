@@ -29,11 +29,13 @@ Functions
 .. autoapisummary::
 
    gensbi.diagnostics.tarp._compute_tarp
+   gensbi.diagnostics.tarp._constant_parameters
+   gensbi.diagnostics.tarp._draw_references
+   gensbi.diagnostics.tarp._get_tarp_bounds
    gensbi.diagnostics.tarp._plot_tarp_confidence
    gensbi.diagnostics.tarp._plot_tarp_credibility
    gensbi.diagnostics.tarp._randomised_coverage_values
    gensbi.diagnostics.tarp._run_tarp_bootstrap
-   gensbi.diagnostics.tarp._run_tarp_single
    gensbi.diagnostics.tarp.check_tarp
    gensbi.diagnostics.tarp.get_tarp_references
    gensbi.diagnostics.tarp.plot_tarp
@@ -254,7 +256,7 @@ Module Contents
           !! processed by numpydoc !!
 
 
-.. py:function:: _compute_tarp(posterior_samples, thetas, references, distance = l2, num_bins = 30, z_score_theta = False)
+.. py:function:: _compute_tarp(posterior_samples, thetas, references, distance, num_bins, z_score_theta, keep, bounds)
 
    
    Core TARP computation (JIT-compiled).
@@ -266,6 +268,82 @@ Module Contents
    (Algorithm 2, Eq. 4 in Lemos et al.). Under perfect calibration,
    f_i ~ Uniform(0, 1), so the empirical CDF of {f_i} should follow the
    diagonal.
+
+   ``keep``, shape ``(dim_theta,)``, is True for the parameters that enter the
+   distance and False for those left out. ``bounds`` is the box from
+   :func:`_get_tarp_bounds`, used if ``z_score_theta`` is True.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+.. py:function:: _constant_parameters(thetas)
+
+   
+   True for each parameter whose truth does not vary over the test set.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+.. py:function:: _draw_references(key, shape, bounds)
+
+   
+   Reference points, uniform in the box.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+.. py:function:: _get_tarp_bounds(thetas, posterior_samples = None)
+
+   
+   Per-parameter bounds of the box used for rescaling and for the references.
+
+   The box covers all truths and, if given, the 0.1% to 99.9% range of the
+   finite posterior samples, pooled over the test cases. Unlike a plain min and
+   max, it does not depend on a single far or non-finite sample.
 
 
 
@@ -357,7 +435,7 @@ Module Contents
    ..
        !! processed by numpydoc !!
 
-.. py:function:: _run_tarp_bootstrap(rng_key, posterior_samples, thetas, references, distance, num_bins, z_score_theta, num_bootstrap)
+.. py:function:: _run_tarp_bootstrap(rng_key, posterior_samples, thetas, references, distance, num_bins, z_score_theta, num_bootstrap, keep, bounds)
 
    
    Bootstrap TARP: resample (theta, posterior) pairs with replacement.
@@ -366,29 +444,6 @@ Module Contents
    reference points, and runs _compute_tarp. Uses jax.lax.scan instead
    of vmap so only one iteration is materialized at a time, avoiding
    OOM when the dataset is large.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-   ..
-       !! processed by numpydoc !!
-
-.. py:function:: _run_tarp_single(rng_key, posterior_samples, thetas, references, distance, num_bins, z_score_theta)
-
-   
-   Runs a single iteration of TARP.
-
 
 
 
@@ -447,11 +502,22 @@ Module Contents
    ..
        !! processed by numpydoc !!
 
-.. py:function:: get_tarp_references(key, thetas)
+.. py:function:: get_tarp_references(key, thetas, posterior_samples = None)
 
    
-   Sample reference points uniformly from the bounding box of theta.
+   Sample reference points uniformly from a bounding box of the parameters.
 
+   :param key: JAX random key.
+   :type key: Array
+   :param thetas: True parameters. Shape: (num_tarp_samples, dim_theta).
+   :type thetas: Array
+   :param posterior_samples: Posterior samples, shape (num_posterior_samples, num_tarp_samples,
+                             dim_theta). If given, the box covers the range between their 0.1% and
+                             99.9% quantiles as well as the truths, as in :func:`run_tarp`.
+   :type posterior_samples: Array, optional
+
+   :returns: Reference points, with the shape of ``thetas``.
+   :rtype: Array
 
 
 
@@ -517,6 +583,10 @@ Module Contents
    
    Estimates coverage of samples given true values `thetas` with the TARP method.
 
+   The coverage guarantee holds only when the truths ``thetas`` are drawn from
+   the prior the posterior was trained under. A test set that fixes a
+   parameter, or covers only a narrow part of its prior, can make a calibrated
+   posterior look miscalibrated and the other way round.
 
 
 

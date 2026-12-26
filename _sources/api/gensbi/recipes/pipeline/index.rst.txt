@@ -35,6 +35,7 @@ Functions
    gensbi.recipes.pipeline._cast_state_to_target_dtypes
    gensbi.recipes.pipeline._chunked_draw
    gensbi.recipes.pipeline._sample_concat_axis
+   gensbi.recipes.pipeline._snapshot_state
    gensbi.recipes.pipeline._validate_chunk_size
    gensbi.recipes.pipeline._warn_if_not_fp32_master_weights
    gensbi.recipes.pipeline.ema_step
@@ -109,6 +110,35 @@ Module Contents
       :returns: **ema_optimizer** -- The EMA optimizer instance.
       :rtype: ModelEMA
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _get_lr_schedule()
+
+      
+      Construct the learning rate schedule: linear warm-up, constant, cosine decay.
+
+      ``training_config["warmup_steps"]`` and ``training_config["nsteps"]``
+      are counted in weight updates, as is the argument of the schedule.
+
+      :returns: **schedule** -- Learning rate as a function of the weight-update index.
+      :rtype: optax.Schedule
 
 
 
@@ -338,10 +368,11 @@ Module Contents
       :type rng_val: jax.random.PRNGKey
       :param min_val: Best validation loss seen so far.
       :type min_val: float
-      :param best_state: Current best model state.
-      :type best_state: nnx.State
+      :param best_state: Current best model state. Only recorded if
+                         ``training_config["early_stopping"]`` is on, as is ``best_state_ema``.
+      :type best_state: nnx.State or None
       :param best_state_ema: Current best EMA model state.
-      :type best_state_ema: nnx.State
+      :type best_state_ema: nnx.State or None
       :param counter: Early-stopping patience counter.
       :type counter: int
       :param val_error_ratio: Threshold ratio for incrementing the counter.
@@ -356,8 +387,8 @@ Module Contents
       :returns: * **l_val** (*float*) -- Validation loss for this step.
                 * **ratio** (*float*) -- Ratio of current validation loss to best.
                 * **min_val** (*float*) -- Updated best validation loss.
-                * **best_state** (*nnx.State*) -- Updated best model state.
-                * **best_state_ema** (*nnx.State*) -- Updated best EMA model state.
+                * **best_state** (*nnx.State or None*) -- Updated best model state.
+                * **best_state_ema** (*nnx.State or None*) -- Updated best EMA model state.
                 * **counter** (*int*) -- Updated early-stopping counter.
 
 
@@ -881,8 +912,9 @@ Module Contents
       the final checkpoint was never written, but the last intermediate
       was.
 
-      :param step: Intermediate step to restore. If None (default), restores the
-                   latest step found under ``wip``.
+      :param step: Intermediate checkpoint to restore, labelled by weight-update
+                   index. If None (default), restores the latest one found under
+                   ``wip``.
       :type step: int, optional
 
       :returns: **step** -- The step that was actually restored (useful when ``step=None``).
@@ -1054,6 +1086,13 @@ Module Contents
 
       :param rngs: Random number generators for training/validation steps.
       :type rngs: nnx.Rngs
+      :param nsteps: Number of weight updates; the loop runs
+                     ``nsteps * training_config["multistep"]`` mini-batches. If None
+                     (default), uses ``training_config["nsteps"]``. The learning rate
+                     schedule always follows ``training_config["nsteps"]``.
+      :type nsteps: int, optional
+      :param save_model: Whether to save the model after training. Default is True.
+      :type save_model: bool, optional
 
       :returns: * **loss_array** (*list*) -- List of training losses.
                 * **val_loss_array** (*list*) -- List of validation losses.
@@ -1192,7 +1231,7 @@ Module Contents
    Exponential Moving Average (EMA) optimizer for maintaining a smoothed version of model parameters.
 
    This optimizer keeps an exponential moving average of the model parameters, which can help stabilize training
-   and improve evaluation performance. The EMA parameters are updated at each training step.
+   and improve evaluation performance. The training loop updates the EMA parameters after each weight update.
 
    :param model: The model whose parameters will be tracked.
    :type model: nnx.Module
@@ -1333,6 +1372,38 @@ Module Contents
    implicitly by passing a non-``None`` ``time_grid``
    (``FlowMatchingMethod.build_sampler_fn`` turns intermediates on for
    any explicit time grid).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+.. py:function:: _snapshot_state(module)
+
+   
+   Full state of ``module``, detached from its live variables.
+
+   ``nnx.state`` alone returns the module's own variables, which keep
+   following the module as it trains.
+
+   :param module: Module to snapshot.
+   :type module: nnx.Module
+
+   :returns: State that later in-place updates of ``module`` leave unchanged. The
+             arrays themselves are immutable and are shared, not copied.
+   :rtype: nnx.State
 
 
 

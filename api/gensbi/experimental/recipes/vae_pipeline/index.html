@@ -717,13 +717,29 @@ and utility functions. It is designed to be subclassed for specific VAE architec
 <dd><p>Construct a KL annealing schedule for training.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>nsteps</strong> (<em>int</em>) – Number of training steps.</p>
+<dd class="field-odd"><p><strong>nsteps</strong> (<em>int</em>) – Number of weight updates.</p>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p><strong>schedule</strong> – KL weight schedule function.</p>
+<dd class="field-even"><p><strong>schedule</strong> – KL weight as a function of the weight-update index.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>Callable</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.experimental.recipes.vae_pipeline.AbstractVAEPipeline._get_lr_schedule">
+<span class="sig-name descname"><span class="pre">_get_lr_schedule</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../../../../_modules/gensbi/experimental/recipes/vae_pipeline.html#AbstractVAEPipeline._get_lr_schedule"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.experimental.recipes.vae_pipeline.AbstractVAEPipeline._get_lr_schedule" title="Link to this definition">#</a></dt>
+<dd><p>Construct the learning rate schedule: linear warm-up, constant, cosine decay.</p>
+<p><code class="docutils literal notranslate"><span class="pre">training_config[&quot;warmup_steps&quot;]</span></code> and <code class="docutils literal notranslate"><span class="pre">training_config[&quot;nsteps&quot;]</span></code>
+are counted in weight updates, as is the argument of the schedule.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>schedule</strong> – Learning rate as a function of the weight-update index.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p>optax.Schedule</p>
 </dd>
 </dl>
 </dd></dl>
@@ -830,7 +846,10 @@ and utility functions. It is designed to be subclassed for specific VAE architec
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>rngs</strong> (<em>nnx.Rngs</em>) – Random number generators for training/validation steps.</p></li>
-<li><p><strong>nsteps</strong> (<em>int</em><em>, </em><em>optional</em>) – Number of training steps. If None, uses the value from training config.</p></li>
+<li><p><strong>nsteps</strong> (<em>int</em><em>, </em><em>optional</em>) – Number of weight updates; the loop runs
+<code class="docutils literal notranslate"><span class="pre">nsteps</span> <span class="pre">*</span> <span class="pre">training_config[&quot;multistep&quot;]</span></code> mini-batches. If None,
+uses <code class="docutils literal notranslate"><span class="pre">training_config[&quot;nsteps&quot;]</span></code>. The learning rate schedule
+always follows <code class="docutils literal notranslate"><span class="pre">training_config[&quot;nsteps&quot;]</span></code>.</p></li>
 <li><p><strong>save_model</strong> (<em>bool</em><em>, </em><em>optional</em>) – Whether to save the model after training.</p></li>
 </ul>
 </dd>
@@ -1021,6 +1040,7 @@ and utility functions. It is designed to be subclassed for specific VAE architec
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.experimental.recipes.vae_pipeline.AbstractVAEPipeline"><code class="docutils literal notranslate"><span class="pre">AbstractVAEPipeline</span></code></a><ul class="nav section-nav flex-column">
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.experimental.recipes.vae_pipeline.AbstractVAEPipeline._get_ema_optimizer"><code class="docutils literal notranslate"><span class="pre">AbstractVAEPipeline._get_ema_optimizer()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.experimental.recipes.vae_pipeline.AbstractVAEPipeline._get_kl_schedule"><code class="docutils literal notranslate"><span class="pre">AbstractVAEPipeline._get_kl_schedule()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.experimental.recipes.vae_pipeline.AbstractVAEPipeline._get_lr_schedule"><code class="docutils literal notranslate"><span class="pre">AbstractVAEPipeline._get_lr_schedule()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.experimental.recipes.vae_pipeline.AbstractVAEPipeline._get_optimizer"><code class="docutils literal notranslate"><span class="pre">AbstractVAEPipeline._get_optimizer()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.experimental.recipes.vae_pipeline.AbstractVAEPipeline.get_default_training_config"><code class="docutils literal notranslate"><span class="pre">AbstractVAEPipeline.get_default_training_config()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.experimental.recipes.vae_pipeline.AbstractVAEPipeline.get_train_step_fn"><code class="docutils literal notranslate"><span class="pre">AbstractVAEPipeline.get_train_step_fn()</span></code></a></li>

@@ -685,9 +685,9 @@ See <a class="reference external" href="/basics/troubleshooting#shape-mismatch-e
 <p>For advanced use cases, you can use the unified pipelines (<code class="docutils literal notranslate"><span class="pre">ConditionalPipeline</span></code>, <code class="docutils literal notranslate"><span class="pre">JointPipeline</span></code>, <code class="docutils literal notranslate"><span class="pre">UnconditionalPipeline</span></code>) with any custom model and generative method. See <a class="reference internal" href="../advanced/custom_models.html"><span class="doc std std-doc">Custom Models</span></a>.</p>
 <ul class="simple">
 <li><p><strong>State Management</strong>: Uses <strong>Flax NNX</strong> for managing model parameters and optimizer states.</p></li>
-<li><p><strong>Steps vs. Epochs</strong>: Training runs for a fixed number of steps (<code class="docutils literal notranslate"><span class="pre">nsteps</span></code>), not epochs. This is common in generative modeling where datasets (like simulation outputs) might be effectively infinite.</p></li>
+<li><p><strong>Steps vs. Epochs</strong>: Training runs for a fixed number of weight updates (<code class="docutils literal notranslate"><span class="pre">nsteps</span></code>), not epochs. This is common in generative modeling where datasets (like simulation outputs) might be effectively infinite.</p></li>
 <li><p><strong>EMA (Exponential Moving Average)</strong>: The pipeline maintains a shadow copy of the model weights using EMA. This version is smoother and often yields better generation results. It is saved in a separate <code class="docutils literal notranslate"><span class="pre">checkpoints/ema</span></code> folder.</p></li>
-<li><p><strong>Early Stopping</strong>: Validation runs every <code class="docutils literal notranslate"><span class="pre">val_every</span></code> steps. If the validation loss stops improving or diverges significantly from training loss (controlled by <code class="docutils literal notranslate"><span class="pre">val_error_ratio</span></code>), training stops early.</p></li>
+<li><p><strong>Early Stopping</strong>: Validation runs every <code class="docutils literal notranslate"><span class="pre">val_every</span></code> weight updates. If the validation loss is above <code class="docutils literal notranslate"><span class="pre">val_error_ratio</span></code> times the best validation loss at 11 validations in a row, training stops early and the weights (model and EMA) with the best validation loss are restored. This also applies if the 11th one is the last validation of the run. The model you passed to the pipeline is updated in place. While early stopping is on, one extra copy of the model and EMA weights is kept in memory.</p></li>
 <li><p><strong>Checkpointing</strong>: Models are automatically saved to the <code class="docutils literal notranslate"><span class="pre">checkpoints</span></code> directory. Both the latest training state and the EMA state are preserved. To share a trained model as a single file, see <a class="reference internal" href="inference.html"><span class="doc std std-doc">Sampling from a Weights File</span></a>.</p></li>
 </ul>
 </section>
@@ -827,28 +827,36 @@ See <a class="reference external" href="/basics/troubleshooting#shape-mismatch-e
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">nsteps</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">30,000</span></code></p></td>
-<td><p>Total number of training steps.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">50,000</span></code></p></td>
+<td><p>Length of the training run.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">max_lr</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">1e-3</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1e-4</span></code></p></td>
 <td><p>Maximum learning rate.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">patience</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">10</span></code></p></td>
-<td><p>Steps to wait for improvement before reducing LR (via <code class="docutils literal notranslate"><span class="pre">reduce_on_plateau</span></code>).</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">warmup_steps</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">500</span></code></p></td>
+<td><p>Length of the linear learning rate warm-up.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">multistep</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">decay_transition</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">0.80</span></code></p></td>
+<td><p>Point where the cosine learning rate decay starts.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">multistep</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
-<td><p><strong>Gradient Accumulation</strong>. Accumulates gradients over <span class="math notranslate nohighlight">\(N\)</span> steps before updating weights.</p></td>
+<td><p><strong>Gradient Accumulation</strong>. Averages gradients over <span class="math notranslate nohighlight">\(N\)</span> mini-batches for each weight update.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ema_decay</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ema_decay</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">0.999</span></code></p></td>
 <td><p>Decay rate for the Exponential Moving Average.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">val_every</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">val_every</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">100</span></code></p></td>
-<td><p>How frequently (in steps) to run validation.</p></td>
+<td><p>How often to run validation.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">save_every</span></code></p></td>
+<td><p>unset (off)</p></td>
+<td><p>How often to save an intermediate checkpoint under <code class="docutils literal notranslate"><span class="pre">checkpoint_dir/wip</span></code>.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">early_stopping</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">True</span></code></p></td>
@@ -860,11 +868,22 @@ See <a class="reference external" href="/basics/troubleshooting#shape-mismatch-e
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">checkpoint_dir</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">./checkpoints</span></code></p></td>
-<td><p>Directory to save model states.</p></td>
+<td><p>Directory to save model states. Created when something is first saved, or when training starts if <code class="docutils literal notranslate"><span class="pre">save_every</span></code> is set.</p></td>
 </tr>
 </tbody>
 </table>
 </div>
+<p>These are the defaults of the <code class="docutils literal notranslate"><span class="pre">training_config</span></code> dictionary. A YAML config that leaves out a key gets the same value, except for <code class="docutils literal notranslate"><span class="pre">nsteps</span></code> (<code class="docutils literal notranslate"><span class="pre">30,000</span></code>), <code class="docutils literal notranslate"><span class="pre">max_lr</span></code> (<code class="docutils literal notranslate"><span class="pre">1e-3</span></code>), <code class="docutils literal notranslate"><span class="pre">min_lr</span></code> (<code class="docutils literal notranslate"><span class="pre">0</span></code> instead of <code class="docutils literal notranslate"><span class="pre">1e-6</span></code>) and <code class="docutils literal notranslate"><span class="pre">decay_transition</span></code> (<code class="docutils literal notranslate"><span class="pre">0.85</span></code>).</p>
+<p>The step counts have these units, the same in a <code class="docutils literal notranslate"><span class="pre">training_config</span></code> dictionary and in a YAML config:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">nsteps</span></code> (also <code class="docutils literal notranslate"><span class="pre">train(nsteps=...)</span></code>): weight updates.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">warmup_steps</span></code>: weight updates.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">val_every</span></code>: weight updates.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">save_every</span></code>: weight updates. Intermediate checkpoints are labelled with the weight-update index.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">decay_transition</span></code>: fraction of <code class="docutils literal notranslate"><span class="pre">nsteps</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">multistep</span></code>: mini-batches per weight update.</p></li>
+</ul>
+<p>The learning rate schedule always follows <code class="docutils literal notranslate"><span class="pre">training_config[&quot;nsteps&quot;]</span></code>, also when <code class="docutils literal notranslate"><span class="pre">train(nsteps=...)</span></code> is given a different value.</p>
 </section>
 <section id="modifying-the-configuration">
 <h3>Modifying the Configuration<a class="headerlink" href="#modifying-the-configuration" title="Link to this heading">#</a></h3>
@@ -951,6 +970,7 @@ See <a class="reference external" href="/basics/troubleshooting#shape-mismatch-e
 <li><p>Set <code class="docutils literal notranslate"><span class="pre">training_config[&quot;multistep&quot;]</span> <span class="pre">=</span> <span class="pre">8</span></code>.</p></li>
 <li><p><strong>Effective Batch Size</strong> = <span class="math notranslate nohighlight">\(128 \times 8 = 1024\)</span>.</p></li>
 </ul>
+<p>Nothing else in the config needs changing. <code class="docutils literal notranslate"><span class="pre">nsteps</span></code>, <code class="docutils literal notranslate"><span class="pre">warmup_steps</span></code>, <code class="docutils literal notranslate"><span class="pre">val_every</span></code> and <code class="docutils literal notranslate"><span class="pre">save_every</span></code> count weight updates, so <code class="docutils literal notranslate"><span class="pre">multistep=8</span></code> gives the same number of weight updates and the same learning rate schedule on 8 times the data. The loop draws <code class="docutils literal notranslate"><span class="pre">nsteps</span> <span class="pre">*</span> <span class="pre">multistep</span></code> mini-batches from the training loader, and the progress bar counts mini-batches.</p>
 </section>
 </section>
 <section id="multi-device-training">
@@ -998,7 +1018,8 @@ See <a class="reference external" href="/basics/troubleshooting#shape-mismatch-e
 <span class="sd">        """</span>
         <span class="c1"># Retrieve config values</span>
         <span class="n">lr</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"max_lr"</span><span class="p">]</span>
-        <span class="n">steps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"nsteps"</span><span class="p">]</span>
+        <span class="n">steps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"nsteps"</span><span class="p">]</span>  <span class="c1"># weight updates</span>
+        <span class="n">multistep</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"multistep"</span><span class="p">]</span>
         
         <span class="c1"># Example: Linear decay schedule</span>
         <span class="n">schedule</span> <span class="o">=</span> <span class="n">optax</span><span class="o">.</span><span class="n">linear_schedule</span><span class="p">(</span>
@@ -1009,6 +1030,10 @@ See <a class="reference external" href="/basics/troubleshooting#shape-mismatch-e
         
         <span class="c1"># Use AdamW with the schedule</span>
         <span class="n">opt</span> <span class="o">=</span> <span class="n">optax</span><span class="o">.</span><span class="n">adamw</span><span class="p">(</span><span class="n">learning_rate</span><span class="o">=</span><span class="n">schedule</span><span class="p">,</span> <span class="n">weight_decay</span><span class="o">=</span><span class="mf">1e-4</span><span class="p">)</span>
+
+        <span class="c1"># Keep gradient accumulation: the schedule then advances once per weight update</span>
+        <span class="k">if</span> <span class="n">multistep</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="n">opt</span> <span class="o">=</span> <span class="n">optax</span><span class="o">.</span><span class="n">MultiSteps</span><span class="p">(</span><span class="n">opt</span><span class="p">,</span> <span class="n">multistep</span><span class="p">)</span>
         
         <span class="c1"># Return nnx.Optimizer wrapping the model</span>
         <span class="k">return</span> <span class="n">nnx</span><span class="o">.</span><span class="n">Optimizer</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">opt</span><span class="p">,</span> <span class="n">wrt</span><span class="o">=</span><span class="n">nnx</span><span class="o">.</span><span class="n">Param</span><span class="p">)</span>
@@ -1017,32 +1042,61 @@ See <a class="reference external" href="/basics/troubleshooting#shape-mismatch-e
 </section>
 <section id="writing-a-new-training-loop">
 <h3>Writing a New Training Loop<a class="headerlink" href="#writing-a-new-training-loop" title="Link to this heading">#</a></h3>
-<p>If you need to change how batches are processed or add custom logging, override the <code class="docutils literal notranslate"><span class="pre">train</span></code> method.</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">train</span><span class="p">(</span>
+<p>If you need to change how batches are processed or add custom logging, override the <code class="docutils literal notranslate"><span class="pre">train</span></code> method. The code below is the loop of <code class="docutils literal notranslate"><span class="pre">AbstractPipeline.train</span></code>, with some comments shortened.</p>
+<p>The step counts are weight updates, while <code class="docutils literal notranslate"><span class="pre">j</span></code> counts mini-batches, so validation, EMA updates and intermediate checkpoints run only on the last mini-batch of each group of <code class="docutils literal notranslate"><span class="pre">multistep</span></code>. Keep the best weights with <code class="docutils literal notranslate"><span class="pre">_snapshot_state</span></code>: <code class="docutils literal notranslate"><span class="pre">nnx.state(self.model)</span></code> alone returns the live variables, which keep changing as the model trains.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">shutil</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Tuple</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">orbax.checkpoint</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ocp</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">flax</span><span class="w"> </span><span class="kn">import</span> <span class="n">nnx</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">tqdm</span><span class="w"> </span><span class="kn">import</span> <span class="n">tqdm</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">gensbi.recipes.pipeline</span><span class="w"> </span><span class="kn">import</span> <span class="n">_snapshot_state</span><span class="p">,</span> <span class="n">ema_step</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">gensbi.recipes.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_colored_value</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">gensbi.sharding</span><span class="w"> </span><span class="kn">import</span> <span class="n">mesh_context</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">train</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span> <span class="n">rngs</span><span class="p">:</span> <span class="n">nnx</span><span class="o">.</span><span class="n">Rngs</span><span class="p">,</span> <span class="n">nsteps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">save_model</span><span class="o">=</span><span class="kc">True</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">,</span> <span class="nb">list</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Run the training loop for the model.</span>
 <span class="sd">    """</span>
-    <span class="c1"># Initialize optimizers</span>
+    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">train_dataset_iter</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">val_dataset_iter</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">"train() needs data loaders, but this pipeline was built with "</span>
+            <span class="s2">"train_dataset=None or val_dataset=None (inference only)."</span>
+        <span class="p">)</span>
+
     <span class="n">optimizer</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_optimizer</span><span class="p">()</span>
     <span class="n">ema_optimizer</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_ema_optimizer</span><span class="p">()</span>
+    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">mesh</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="c1"># Optimizer state normally inherits the parameters' placement</span>
+        <span class="c1"># (optax zeros_like); this catches transforms that allocate with</span>
+        <span class="c1"># jnp.zeros(shape) instead.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_shard</span><span class="p">(</span><span class="n">optimizer</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_shard</span><span class="p">(</span><span class="n">ema_optimizer</span><span class="p">)</span>
 
-    <span class="c1"># Save initial state for best model tracking</span>
-    <span class="n">best_state</span> <span class="o">=</span> <span class="n">nnx</span><span class="o">.</span><span class="n">state</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">)</span>
-    <span class="n">best_state_ema</span> <span class="o">=</span> <span class="n">nnx</span><span class="o">.</span><span class="n">state</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ema_model</span><span class="p">)</span>
+    <span class="c1"># The best weights so far. Only early stopping uses them, and they keep a</span>
+    <span class="c1"># second copy of the parameters in memory.</span>
+    <span class="n">early_stopping</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"early_stopping"</span><span class="p">]</span>
+    <span class="n">best_state</span> <span class="o">=</span> <span class="n">best_state_ema</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">early_stopping</span><span class="p">:</span>
+        <span class="n">best_state</span> <span class="o">=</span> <span class="n">_snapshot_state</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">)</span>
+        <span class="n">best_state_ema</span> <span class="o">=</span> <span class="n">_snapshot_state</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ema_model</span><span class="p">)</span>
 
     <span class="n">loss_fn</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_loss_fn</span><span class="p">()</span>
-    
-    <span class="c1"># JIT compile steps</span>
+
     <span class="n">train_step</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_train_step_fn</span><span class="p">(</span><span class="n">loss_fn</span><span class="p">)</span>
     <span class="n">val_step</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_val_step_fn</span><span class="p">(</span><span class="n">loss_fn</span><span class="p">)</span>
 
-    <span class="c1"># Initial validation check</span>
-    <span class="n">batch_val</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">val_dataset_iter</span><span class="p">)</span>
-    <span class="n">min_val</span> <span class="o">=</span> <span class="n">val_step</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">batch_val</span><span class="p">,</span> <span class="n">rngs</span><span class="o">.</span><span class="n">val_step</span><span class="p">())</span>
+    <span class="n">rng_val</span> <span class="o">=</span> <span class="n">rngs</span><span class="o">.</span><span class="n">val_step</span><span class="p">()</span>
+    <span class="n">batch_val</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prepare_batch</span><span class="p">(</span><span class="nb">next</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">val_dataset_iter</span><span class="p">),</span> <span class="s2">"validation"</span><span class="p">)</span>
+    <span class="c1"># Same mesh context as the loop below, so val_step compiles once.</span>
+    <span class="k">with</span> <span class="n">mesh_context</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">mesh</span><span class="p">):</span>
+        <span class="n">min_val</span> <span class="o">=</span> <span class="n">val_step</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">batch_val</span><span class="p">,</span> <span class="n">rng_val</span><span class="p">)</span>
 
-    <span class="n">val_error_ratio</span> <span class="o">=</span> <span class="mf">1.1</span>
+    <span class="n">val_error_ratio</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"val_error_ratio"</span><span class="p">,</span> <span class="mf">1.3</span><span class="p">)</span>
     <span class="n">counter</span> <span class="o">=</span> <span class="mi">0</span>
     <span class="n">cmax</span> <span class="o">=</span> <span class="mi">10</span>
 
@@ -1050,75 +1104,120 @@ See <a class="reference external" href="/basics/troubleshooting#shape-mismatch-e
     <span class="n">val_loss_array</span> <span class="o">=</span> <span class="p">[]</span>
 
     <span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">train</span><span class="p">()</span>
+    <span class="bp">self</span><span class="o">.</span><span class="n">ema_model</span><span class="o">.</span><span class="n">train</span><span class="p">()</span>
 
     <span class="k">if</span> <span class="n">nsteps</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">nsteps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"nsteps"</span><span class="p">]</span>
-    <span class="n">early_stopping</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"early_stopping"</span><span class="p">]</span>
     <span class="n">val_every</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"val_every"</span><span class="p">]</span>
 
     <span class="n">experiment_id</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"experiment_id"</span><span class="p">]</span>
 
-    <span class="n">pbar</span> <span class="o">=</span> <span class="n">tqdm</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="n">nsteps</span><span class="p">))</span>
-    <span class="n">l_train</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="c1"># Periodic intermediate checkpoints, in `wip` / `wip_ema` (off by default)</span>
+    <span class="n">save_every</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"save_every"</span><span class="p">)</span> <span class="ow">or</span> <span class="mi">0</span>
+    <span class="n">intermediate_manager</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">intermediate_manager_ema</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">save_every</span><span class="p">:</span>
+        <span class="n">wip_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"checkpoint_dir"</span><span class="p">],</span> <span class="s2">"wip"</span><span class="p">)</span>
+        <span class="n">wip_dir_ema</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"checkpoint_dir"</span><span class="p">],</span> <span class="s2">"wip_ema"</span><span class="p">)</span>
 
-    <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">pbar</span><span class="p">:</span>
-        <span class="c1"># Check early stopping conditions</span>
-        <span class="k">if</span> <span class="n">counter</span> <span class="o">&gt;</span> <span class="n">cmax</span> <span class="ow">and</span> <span class="n">early_stopping</span><span class="p">:</span>
-            <span class="nb">print</span><span class="p">(</span><span class="s2">"Early stopping"</span><span class="p">)</span>
-            <span class="c1"># Restore best state</span>
-            <span class="n">graphdef</span> <span class="o">=</span> <span class="n">nnx</span><span class="o">.</span><span class="n">graphdef</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">model</span> <span class="o">=</span> <span class="n">nnx</span><span class="o">.</span><span class="n">merge</span><span class="p">(</span><span class="n">graphdef</span><span class="p">,</span> <span class="n">best_state</span><span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">ema_model</span> <span class="o">=</span> <span class="n">nnx</span><span class="o">.</span><span class="n">merge</span><span class="p">(</span><span class="n">graphdef</span><span class="p">,</span> <span class="n">best_state_ema</span><span class="p">)</span>
-            <span class="k">break</span>
-
-        <span class="n">batch</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">train_dataset_iter</span><span class="p">)</span>
-
-        <span class="c1"># Optimization step</span>
-        <span class="n">loss</span> <span class="o">=</span> <span class="n">train_step</span><span class="p">(</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">optimizer</span><span class="p">,</span> <span class="n">batch</span><span class="p">,</span> <span class="n">rngs</span><span class="o">.</span><span class="n">train_step</span><span class="p">()</span>
+        <span class="c1"># Clear intermediates left by an earlier attempt</span>
+        <span class="n">stale_steps</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="p">[</span><span class="n">d</span> <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">os</span><span class="o">.</span><span class="n">listdir</span><span class="p">(</span><span class="n">wip_dir</span><span class="p">)</span> <span class="k">if</span> <span class="n">d</span><span class="o">.</span><span class="n">isdigit</span><span class="p">()]</span>
+            <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">isdir</span><span class="p">(</span><span class="n">wip_dir</span><span class="p">)</span> <span class="k">else</span> <span class="p">[]</span>
         <span class="p">)</span>
-        
-        <span class="c1"># EMA Update</span>
-        <span class="k">if</span> <span class="n">j</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"multistep"</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-            <span class="n">ema_step</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ema_model</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">ema_optimizer</span><span class="p">)</span>
-
-        <span class="c1"># Smoothing loss for display</span>
-        <span class="k">if</span> <span class="n">j</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-            <span class="n">l_train</span> <span class="o">=</span> <span class="n">loss</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="n">l_train</span> <span class="o">=</span> <span class="mf">0.9</span> <span class="o">*</span> <span class="n">l_train</span> <span class="o">+</span> <span class="mf">0.1</span> <span class="o">*</span> <span class="n">loss</span>
-
-        <span class="c1"># Validation Loop</span>
-        <span class="k">if</span> <span class="n">j</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">j</span> <span class="o">%</span> <span class="n">val_every</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-            <span class="n">batch_val</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">val_dataset_iter</span><span class="p">)</span>
-            <span class="n">l_val</span> <span class="o">=</span> <span class="n">val_step</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">batch_val</span><span class="p">,</span> <span class="n">rngs</span><span class="o">.</span><span class="n">val_step</span><span class="p">())</span>
-
-            <span class="c1"># Divergence check</span>
-            <span class="n">ratio</span> <span class="o">=</span> <span class="n">l_val</span> <span class="o">/</span> <span class="n">l_train</span>
-            <span class="k">if</span> <span class="n">ratio</span> <span class="o">&gt;</span> <span class="n">val_error_ratio</span><span class="p">:</span>
-                <span class="n">counter</span> <span class="o">+=</span> <span class="mi">1</span>
-            <span class="k">else</span><span class="p">:</span>
-                <span class="n">counter</span> <span class="o">=</span> <span class="mi">0</span>
-
-            <span class="n">pbar</span><span class="o">.</span><span class="n">set_postfix</span><span class="p">(</span>
-                <span class="n">loss</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">l_train</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-                <span class="n">ratio</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">ratio</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-                <span class="n">counter</span><span class="o">=</span><span class="n">counter</span><span class="p">,</span>
-                <span class="n">val_loss</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">l_val</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+        <span class="k">if</span> <span class="n">stale_steps</span><span class="p">:</span>
+            <span class="n">shutil</span><span class="o">.</span><span class="n">rmtree</span><span class="p">(</span><span class="n">wip_dir</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">isdir</span><span class="p">(</span><span class="n">wip_dir_ema</span><span class="p">):</span>
+                <span class="n">shutil</span><span class="o">.</span><span class="n">rmtree</span><span class="p">(</span><span class="n">wip_dir_ema</span><span class="p">)</span>
+            <span class="n">tqdm</span><span class="o">.</span><span class="n">write</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"clearing </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">stale_steps</span><span class="p">)</span><span class="si">}</span><span class="s2"> stale intermediate "</span>
+                <span class="s2">"checkpoints from a previous attempt"</span>
             <span class="p">)</span>
-            <span class="n">loss_array</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">l_train</span><span class="p">)</span>
-            <span class="n">val_loss_array</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">l_val</span><span class="p">)</span>
 
-            <span class="c1"># Keep track of best model</span>
-            <span class="k">if</span> <span class="n">l_val</span> <span class="o">&lt;</span> <span class="n">min_val</span><span class="p">:</span>
-                <span class="n">min_val</span> <span class="o">=</span> <span class="n">l_val</span>
-                <span class="n">best_state</span> <span class="o">=</span> <span class="n">nnx</span><span class="o">.</span><span class="n">state</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">)</span>
-                <span class="n">best_state_ema</span> <span class="o">=</span> <span class="n">nnx</span><span class="o">.</span><span class="n">state</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ema_model</span><span class="p">)</span>
+        <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">wip_dir</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">wip_dir_ema</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">intermediate_manager</span> <span class="o">=</span> <span class="n">ocp</span><span class="o">.</span><span class="n">CheckpointManager</span><span class="p">(</span>
+            <span class="n">wip_dir</span><span class="p">,</span>
+            <span class="n">options</span><span class="o">=</span><span class="n">ocp</span><span class="o">.</span><span class="n">CheckpointManagerOptions</span><span class="p">(</span>
+                <span class="n">max_to_keep</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+                <span class="n">keep_checkpoints_without_metrics</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                <span class="n">create</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+            <span class="p">),</span>
+        <span class="p">)</span>
+        <span class="n">intermediate_manager_ema</span> <span class="o">=</span> <span class="n">ocp</span><span class="o">.</span><span class="n">CheckpointManager</span><span class="p">(</span>
+            <span class="n">wip_dir_ema</span><span class="p">,</span>
+            <span class="n">options</span><span class="o">=</span><span class="n">ocp</span><span class="o">.</span><span class="n">CheckpointManagerOptions</span><span class="p">(</span>
+                <span class="n">max_to_keep</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+                <span class="n">keep_checkpoints_without_metrics</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                <span class="n">create</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+            <span class="p">),</span>
+        <span class="p">)</span>
 
-            <span class="n">l_val</span> <span class="o">=</span> <span class="mi">0</span>
-            <span class="n">l_train</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="n">multistep</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"multistep"</span><span class="p">]</span>
+    <span class="n">pbar</span> <span class="o">=</span> <span class="n">tqdm</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="n">nsteps</span> <span class="o">*</span> <span class="n">multistep</span><span class="p">))</span>  <span class="c1"># counts mini-batches</span>
+    <span class="n">l_train</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">ratio</span> <span class="o">=</span> <span class="mi">0</span>  <span class="c1"># initialize ratio</span>
+    <span class="n">l_val</span> <span class="o">=</span> <span class="n">min_val</span>  <span class="c1"># initialize l_val</span>
+
+    <span class="k">try</span><span class="p">:</span>
+        <span class="c1"># The loop runs under the mesh (jax.set_mesh) so sharding</span>
+        <span class="c1"># constraints inside jitted steps resolve; a no-op without one.</span>
+        <span class="k">with</span> <span class="n">mesh_context</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">mesh</span><span class="p">):</span>
+            <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">pbar</span><span class="p">:</span>
+                <span class="n">u</span> <span class="o">=</span> <span class="n">j</span> <span class="o">//</span> <span class="n">multistep</span>  <span class="c1"># weight update this iteration belongs to</span>
+                <span class="n">end_of_group</span> <span class="o">=</span> <span class="p">(</span><span class="n">j</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">%</span> <span class="n">multistep</span> <span class="o">==</span> <span class="mi">0</span>  <span class="c1"># the update is applied now</span>
+
+                <span class="n">batch</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prepare_batch</span><span class="p">(</span><span class="nb">next</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">train_dataset_iter</span><span class="p">),</span> <span class="s2">"train"</span><span class="p">)</span>
+
+                <span class="n">loss</span> <span class="o">=</span> <span class="n">train_step</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">optimizer</span><span class="p">,</span> <span class="n">batch</span><span class="p">,</span> <span class="n">rngs</span><span class="o">.</span><span class="n">train_step</span><span class="p">())</span>
+                <span class="c1"># update the parameters ema</span>
+                <span class="k">if</span> <span class="n">end_of_group</span><span class="p">:</span>
+                    <span class="n">ema_step</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ema_model</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">ema_optimizer</span><span class="p">)</span>
+
+                <span class="n">decay</span> <span class="o">=</span> <span class="mf">0.99</span>
+
+                <span class="k">if</span> <span class="n">j</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                    <span class="n">l_train</span> <span class="o">=</span> <span class="n">loss</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">l_train</span> <span class="o">=</span> <span class="n">decay</span> <span class="o">*</span> <span class="n">l_train</span> <span class="o">+</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">decay</span><span class="p">)</span> <span class="o">*</span> <span class="n">loss</span>
+
+                <span class="k">if</span> <span class="n">end_of_group</span> <span class="ow">and</span> <span class="n">u</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">u</span> <span class="o">%</span> <span class="n">val_every</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                    <span class="n">l_val</span><span class="p">,</span> <span class="n">ratio</span><span class="p">,</span> <span class="n">min_val</span><span class="p">,</span> <span class="n">best_state</span><span class="p">,</span> <span class="n">best_state_ema</span><span class="p">,</span> <span class="n">counter</span> <span class="o">=</span> <span class="p">(</span>
+                        <span class="bp">self</span><span class="o">.</span><span class="n">_run_validation</span><span class="p">(</span>
+                            <span class="n">val_step</span><span class="p">,</span> <span class="n">batch_val</span><span class="p">,</span> <span class="n">rng_val</span><span class="p">,</span> <span class="n">min_val</span><span class="p">,</span>
+                            <span class="n">best_state</span><span class="p">,</span> <span class="n">best_state_ema</span><span class="p">,</span> <span class="n">counter</span><span class="p">,</span> <span class="n">val_error_ratio</span><span class="p">,</span>
+                            <span class="n">loss_array</span><span class="p">,</span> <span class="n">val_loss_array</span><span class="p">,</span> <span class="n">l_train</span><span class="p">,</span>
+                        <span class="p">)</span>
+                    <span class="p">)</span>
+
+                <span class="k">if</span> <span class="n">end_of_group</span> <span class="ow">and</span> <span class="n">save_every</span> <span class="ow">and</span> <span class="n">u</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">u</span> <span class="o">%</span> <span class="n">save_every</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_save_intermediate_checkpoint</span><span class="p">(</span>
+                        <span class="n">intermediate_manager</span><span class="p">,</span> <span class="n">intermediate_manager_ema</span><span class="p">,</span> <span class="n">u</span>
+                    <span class="p">)</span>
+
+                <span class="c1"># print stats</span>
+                <span class="k">if</span> <span class="n">j</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">j</span> <span class="o">%</span> <span class="mi">10</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                    <span class="n">pbar</span><span class="o">.</span><span class="n">set_postfix</span><span class="p">(</span>
+                        <span class="n">loss</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">l_train</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+                        <span class="n">ratio</span><span class="o">=</span><span class="n">get_colored_value</span><span class="p">(</span><span class="n">ratio</span><span class="p">,</span> <span class="n">thresholds</span><span class="o">=</span><span class="p">(</span><span class="mf">1.1</span><span class="p">,</span> <span class="mf">1.3</span><span class="p">)),</span>
+                        <span class="n">counter</span><span class="o">=</span><span class="n">counter</span><span class="p">,</span>
+                        <span class="n">val_loss</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">l_val</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+                    <span class="p">)</span>
+
+                <span class="k">if</span> <span class="n">counter</span> <span class="o">&gt;</span> <span class="n">cmax</span> <span class="ow">and</span> <span class="n">early_stopping</span><span class="p">:</span>
+                    <span class="nb">print</span><span class="p">(</span><span class="s2">"Early stopping"</span><span class="p">)</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_restore_best_state</span><span class="p">(</span><span class="n">best_state</span><span class="p">,</span> <span class="n">best_state_ema</span><span class="p">)</span>
+                    <span class="k">break</span>
+    <span class="k">finally</span><span class="p">:</span>
+        <span class="c1"># Runs on normal completion, early-stopping break, and any</span>
+        <span class="c1"># exception raised out of the loop, so a long-lived manager is</span>
+        <span class="c1"># never left open (and its writer thread pending) on a crash.</span>
+        <span class="k">if</span> <span class="n">intermediate_manager</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">intermediate_manager</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+            <span class="n">intermediate_manager_ema</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
 
     <span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">eval</span><span class="p">()</span>
+    <span class="bp">self</span><span class="o">.</span><span class="n">ema_model</span><span class="o">.</span><span class="n">eval</span><span class="p">()</span>
 
     <span class="k">if</span> <span class="n">save_model</span><span class="p">:</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">save_model</span><span class="p">(</span><span class="n">experiment_id</span><span class="p">)</span>

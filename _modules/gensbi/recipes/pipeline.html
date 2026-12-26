@@ -837,6 +837,29 @@ window.runMermaid = runMermaid;</script>
 
 
 
+<div class="viewcode-block" id="_snapshot_state">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/pipeline/index.html#gensbi.recipes.pipeline._snapshot_state">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">_snapshot_state</span><span class="p">(</span><span class="n">module</span><span class="p">:</span> <span class="n">nnx</span><span class="o">.</span><span class="n">Module</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">nnx</span><span class="o">.</span><span class="n">State</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Full state of ``module``, detached from its live variables.</span>
+
+<span class="sd">    ``nnx.state`` alone returns the module's own variables, which keep</span>
+<span class="sd">    following the module as it trains.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    module : nnx.Module</span>
+<span class="sd">        Module to snapshot.</span>
+
+<span class="sd">    Returns</span>
+<span class="sd">    -------</span>
+<span class="sd">    nnx.State</span>
+<span class="sd">        State that later in-place updates of ``module`` leave unchanged. The</span>
+<span class="sd">        arrays themselves are immutable and are shared, not copied.</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">nnx</span><span class="o">.</span><span class="n">state</span><span class="p">(</span><span class="n">nnx</span><span class="o">.</span><span class="n">clone</span><span class="p">(</span><span class="n">module</span><span class="p">))</span></div>
+
+
+
 <div class="viewcode-block" id="_cast_state_to_target_dtypes">
 <a class="viewcode-back" href="../../../api/gensbi/recipes/pipeline/index.html#gensbi.recipes.pipeline._cast_state_to_target_dtypes">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">_cast_state_to_target_dtypes</span><span class="p">(</span><span class="n">state</span><span class="p">:</span> <span class="n">nnx</span><span class="o">.</span><span class="n">State</span><span class="p">,</span> <span class="n">target_state</span><span class="p">:</span> <span class="n">nnx</span><span class="o">.</span><span class="n">State</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">nnx</span><span class="o">.</span><span class="n">State</span><span class="p">:</span>
@@ -871,7 +894,7 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    Exponential Moving Average (EMA) optimizer for maintaining a smoothed version of model parameters.</span>
 
 <span class="sd">    This optimizer keeps an exponential moving average of the model parameters, which can help stabilize training</span>
-<span class="sd">    and improve evaluation performance. The EMA parameters are updated at each training step.</span>
+<span class="sd">    and improve evaluation performance. The training loop updates the EMA parameters after each weight update.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -1158,8 +1181,6 @@ window.runMermaid = runMermaid;</script>
             <span class="k">else</span> <span class="mf">0.0</span>
         <span class="p">)</span>
 
-        <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"checkpoint_dir"</span><span class="p">],</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-
         <span class="c1"># Multi-device placement. mesh=None (and no "mesh" key) keeps the</span>
         <span class="c1"># single-device path untouched: no device_put, no mesh context.</span>
 <div class="viewcode-block" id="AbstractPipeline.mesh">
@@ -1429,25 +1450,26 @@ window.runMermaid = runMermaid;</script>
         <span class="k">return</span> <span class="n">ema_optimizer</span></div>
 
 
-<div class="viewcode-block" id="AbstractPipeline._get_optimizer">
-<a class="viewcode-back" href="../../../api/gensbi/recipes/pipeline/index.html#gensbi.recipes.pipeline.AbstractPipeline._get_optimizer">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">_get_optimizer</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<div class="viewcode-block" id="AbstractPipeline._get_lr_schedule">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/pipeline/index.html#gensbi.recipes.pipeline.AbstractPipeline._get_lr_schedule">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_get_lr_schedule</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
-<span class="sd">        Construct the optimizer for training, including learning rate scheduling and gradient clipping.</span>
+<span class="sd">        Construct the learning rate schedule: linear warm-up, constant, cosine decay.</span>
+
+<span class="sd">        ``training_config["warmup_steps"]`` and ``training_config["nsteps"]``</span>
+<span class="sd">        are counted in weight updates, as is the argument of the schedule.</span>
 
 <span class="sd">        Returns</span>
 <span class="sd">        -------</span>
-<span class="sd">        optimizer : nnx.Optimizer</span>
-<span class="sd">            The optimizer instance for the model.</span>
+<span class="sd">        schedule : optax.Schedule</span>
+<span class="sd">            Learning rate as a function of the weight-update index.</span>
 <span class="sd">        """</span>
-        <span class="n">warmup_steps</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"warmup_steps"</span><span class="p">]</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"multistep"</span><span class="p">]</span>
-        <span class="p">)</span>
+        <span class="n">warmup_steps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"warmup_steps"</span><span class="p">]</span>
         <span class="n">nsteps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"nsteps"</span><span class="p">]</span>
         <span class="n">max_lr</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"max_lr"</span><span class="p">]</span>
         <span class="n">min_lr</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"min_lr"</span><span class="p">]</span>
 
-        <span class="c1"># we define the following schedule using join schedules: warmup for warmup_steps, then constant LR until 90% of the training steps, then cosine decay to min_lr</span>
+        <span class="c1"># we define the following schedule using join schedules: warmup for warmup_steps, then constant LR until decay_transition * nsteps, then cosine decay to min_lr</span>
         <span class="n">decay_transition</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"decay_transition"</span><span class="p">]</span>
 
         <span class="n">warmup_schedule</span> <span class="o">=</span> <span class="n">optax</span><span class="o">.</span><span class="n">linear_schedule</span><span class="p">(</span>
@@ -1467,6 +1489,22 @@ window.runMermaid = runMermaid;</script>
             <span class="p">],</span>
             <span class="n">boundaries</span><span class="o">=</span><span class="p">[</span><span class="n">warmup_steps</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">decay_transition</span> <span class="o">*</span> <span class="n">nsteps</span><span class="p">)],</span>
         <span class="p">)</span>
+
+        <span class="k">return</span> <span class="n">schedule</span></div>
+
+
+<div class="viewcode-block" id="AbstractPipeline._get_optimizer">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/pipeline/index.html#gensbi.recipes.pipeline.AbstractPipeline._get_optimizer">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_get_optimizer</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Construct the optimizer for training, including learning rate scheduling and gradient clipping.</span>
+
+<span class="sd">        Returns</span>
+<span class="sd">        -------</span>
+<span class="sd">        optimizer : nnx.Optimizer</span>
+<span class="sd">            The optimizer instance for the model.</span>
+<span class="sd">        """</span>
+        <span class="n">schedule</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_lr_schedule</span><span class="p">()</span>
 
         <span class="c1"># define the weight decay mask to avoid applying weight decay to bias and norm parameters</span>
         <span class="k">def</span><span class="w"> </span><span class="nf">decay_mask_fn</span><span class="p">(</span><span class="n">params</span><span class="p">):</span>
@@ -1796,8 +1834,9 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">        Parameters</span>
 <span class="sd">        ----------</span>
 <span class="sd">        step : int, optional</span>
-<span class="sd">            Intermediate step to restore. If None (default), restores the</span>
-<span class="sd">            latest step found under ``wip``.</span>
+<span class="sd">            Intermediate checkpoint to restore, labelled by weight-update</span>
+<span class="sd">            index. If None (default), restores the latest one found under</span>
+<span class="sd">            ``wip``.</span>
 
 <span class="sd">        Returns</span>
 <span class="sd">        -------</span>
@@ -1943,9 +1982,9 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">        best_state_ema : nnx.State</span>
 <span class="sd">            Best EMA model state recorded during training.</span>
 <span class="sd">        """</span>
-        <span class="n">graphdef</span> <span class="o">=</span> <span class="n">nnx</span><span class="o">.</span><span class="n">graphdef</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">model</span> <span class="o">=</span> <span class="n">nnx</span><span class="o">.</span><span class="n">merge</span><span class="p">(</span><span class="n">graphdef</span><span class="p">,</span> <span class="n">best_state</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">ema_model</span> <span class="o">=</span> <span class="n">nnx</span><span class="o">.</span><span class="n">merge</span><span class="p">(</span><span class="n">graphdef</span><span class="p">,</span> <span class="n">best_state_ema</span><span class="p">)</span></div>
+        <span class="c1"># In place, so that the model the caller passed in gets them as well.</span>
+        <span class="n">nnx</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">best_state</span><span class="p">)</span>
+        <span class="n">nnx</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ema_model</span><span class="p">,</span> <span class="n">best_state_ema</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="AbstractPipeline._run_validation">
@@ -1965,9 +2004,10 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">            Fixed validation RNG key.</span>
 <span class="sd">        min_val : float</span>
 <span class="sd">            Best validation loss seen so far.</span>
-<span class="sd">        best_state : nnx.State</span>
-<span class="sd">            Current best model state.</span>
-<span class="sd">        best_state_ema : nnx.State</span>
+<span class="sd">        best_state : nnx.State or None</span>
+<span class="sd">            Current best model state. Only recorded if</span>
+<span class="sd">            ``training_config["early_stopping"]`` is on, as is ``best_state_ema``.</span>
+<span class="sd">        best_state_ema : nnx.State or None</span>
 <span class="sd">            Current best EMA model state.</span>
 <span class="sd">        counter : int</span>
 <span class="sd">            Early-stopping patience counter.</span>
@@ -1988,9 +2028,9 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">            Ratio of current validation loss to best.</span>
 <span class="sd">        min_val : float</span>
 <span class="sd">            Updated best validation loss.</span>
-<span class="sd">        best_state : nnx.State</span>
+<span class="sd">        best_state : nnx.State or None</span>
 <span class="sd">            Updated best model state.</span>
-<span class="sd">        best_state_ema : nnx.State</span>
+<span class="sd">        best_state_ema : nnx.State or None</span>
 <span class="sd">            Updated best EMA model state.</span>
 <span class="sd">        counter : int</span>
 <span class="sd">            Updated early-stopping counter.</span>
@@ -2009,8 +2049,9 @@ window.runMermaid = runMermaid;</script>
 
         <span class="k">if</span> <span class="n">l_val</span> <span class="o">&lt;</span> <span class="n">min_val</span><span class="p">:</span>
             <span class="n">min_val</span> <span class="o">=</span> <span class="n">l_val</span>
-            <span class="n">best_state</span> <span class="o">=</span> <span class="n">nnx</span><span class="o">.</span><span class="n">state</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">)</span>
-            <span class="n">best_state_ema</span> <span class="o">=</span> <span class="n">nnx</span><span class="o">.</span><span class="n">state</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ema_model</span><span class="p">)</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"early_stopping"</span><span class="p">]:</span>
+                <span class="n">best_state</span> <span class="o">=</span> <span class="n">_snapshot_state</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">)</span>
+                <span class="n">best_state_ema</span> <span class="o">=</span> <span class="n">_snapshot_state</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ema_model</span><span class="p">)</span>
 
         <span class="k">return</span> <span class="n">l_val</span><span class="p">,</span> <span class="n">ratio</span><span class="p">,</span> <span class="n">min_val</span><span class="p">,</span> <span class="n">best_state</span><span class="p">,</span> <span class="n">best_state_ema</span><span class="p">,</span> <span class="n">counter</span></div>
 
@@ -2027,6 +2068,13 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">        ----------</span>
 <span class="sd">        rngs : nnx.Rngs</span>
 <span class="sd">            Random number generators for training/validation steps.</span>
+<span class="sd">        nsteps : int, optional</span>
+<span class="sd">            Number of weight updates; the loop runs</span>
+<span class="sd">            ``nsteps * training_config["multistep"]`` mini-batches. If None</span>
+<span class="sd">            (default), uses ``training_config["nsteps"]``. The learning rate</span>
+<span class="sd">            schedule always follows ``training_config["nsteps"]``.</span>
+<span class="sd">        save_model : bool, optional</span>
+<span class="sd">            Whether to save the model after training. Default is True.</span>
 
 <span class="sd">        Returns</span>
 <span class="sd">        -------</span>
@@ -2056,8 +2104,13 @@ window.runMermaid = runMermaid;</script>
             <span class="bp">self</span><span class="o">.</span><span class="n">_shard</span><span class="p">(</span><span class="n">optimizer</span><span class="p">)</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_shard</span><span class="p">(</span><span class="n">ema_optimizer</span><span class="p">)</span>
 
-        <span class="n">best_state</span> <span class="o">=</span> <span class="n">nnx</span><span class="o">.</span><span class="n">state</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">)</span>
-        <span class="n">best_state_ema</span> <span class="o">=</span> <span class="n">nnx</span><span class="o">.</span><span class="n">state</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ema_model</span><span class="p">)</span>
+        <span class="c1"># The best weights so far. Only early stopping uses them, and they keep a</span>
+        <span class="c1"># second copy of the parameters in memory.</span>
+        <span class="n">early_stopping</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"early_stopping"</span><span class="p">]</span>
+        <span class="n">best_state</span> <span class="o">=</span> <span class="n">best_state_ema</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="n">early_stopping</span><span class="p">:</span>
+            <span class="n">best_state</span> <span class="o">=</span> <span class="n">_snapshot_state</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">)</span>
+            <span class="n">best_state_ema</span> <span class="o">=</span> <span class="n">_snapshot_state</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ema_model</span><span class="p">)</span>
 
         <span class="n">loss_fn</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_loss_fn</span><span class="p">()</span>
 
@@ -2082,19 +2135,18 @@ window.runMermaid = runMermaid;</script>
 
         <span class="k">if</span> <span class="n">nsteps</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">nsteps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"nsteps"</span><span class="p">]</span>
-        <span class="n">early_stopping</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"early_stopping"</span><span class="p">]</span>
         <span class="n">val_every</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"val_every"</span><span class="p">]</span>
 
         <span class="n">experiment_id</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"experiment_id"</span><span class="p">]</span>
 
-        <span class="c1"># Periodic intermediate checkpointing (training.save_every, steps):</span>
+        <span class="c1"># Periodic intermediate checkpointing (training.save_every, in weight updates):</span>
         <span class="c1"># a wall-time-killed job (e.g. the IFIC condor 48h cutoff) otherwise</span>
         <span class="c1"># loses the whole run, since save_model only runs after the loop</span>
         <span class="c1"># ends. Absent/None/0 keeps behavior byte-identical to before this</span>
         <span class="c1"># feature existed. Intermediates never touch the final-checkpoint</span>
         <span class="c1"># path/step key (self.training_config["checkpoint_dir"] /</span>
         <span class="c1"># experiment_id) that eval restores; they go to a separate `wip` /</span>
-        <span class="c1"># `wip_ema` subdirectory keyed by the actual step number, via</span>
+        <span class="c1"># `wip_ema` subdirectory keyed by the weight-update index, via</span>
         <span class="c1"># long-lived managers created once so max_to_keep=2 rotates old</span>
         <span class="c1"># intermediates away automatically.</span>
         <span class="n">save_every</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"save_every"</span><span class="p">)</span> <span class="ow">or</span> <span class="mi">0</span>
@@ -2146,7 +2198,8 @@ window.runMermaid = runMermaid;</script>
                 <span class="p">),</span>
             <span class="p">)</span>
 
-        <span class="n">pbar</span> <span class="o">=</span> <span class="n">tqdm</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="n">nsteps</span><span class="p">))</span>
+        <span class="n">multistep</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"multistep"</span><span class="p">]</span>
+        <span class="n">pbar</span> <span class="o">=</span> <span class="n">tqdm</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="n">nsteps</span> <span class="o">*</span> <span class="n">multistep</span><span class="p">))</span>  <span class="c1"># counts mini-batches</span>
         <span class="n">l_train</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="n">ratio</span> <span class="o">=</span> <span class="mi">0</span>  <span class="c1"># initialize ratio</span>
         <span class="n">l_val</span> <span class="o">=</span> <span class="n">min_val</span>  <span class="c1"># initialize l_val</span>
@@ -2156,16 +2209,14 @@ window.runMermaid = runMermaid;</script>
             <span class="c1"># constraints inside jitted steps resolve; a no-op without one.</span>
             <span class="k">with</span> <span class="n">mesh_context</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">mesh</span><span class="p">):</span>
                 <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">pbar</span><span class="p">:</span>
-                    <span class="k">if</span> <span class="n">counter</span> <span class="o">&gt;</span> <span class="n">cmax</span> <span class="ow">and</span> <span class="n">early_stopping</span><span class="p">:</span>
-                        <span class="nb">print</span><span class="p">(</span><span class="s2">"Early stopping"</span><span class="p">)</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">_restore_best_state</span><span class="p">(</span><span class="n">best_state</span><span class="p">,</span> <span class="n">best_state_ema</span><span class="p">)</span>
-                        <span class="k">break</span>
+                    <span class="n">u</span> <span class="o">=</span> <span class="n">j</span> <span class="o">//</span> <span class="n">multistep</span>  <span class="c1"># weight update this iteration belongs to</span>
+                    <span class="n">end_of_group</span> <span class="o">=</span> <span class="p">(</span><span class="n">j</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">%</span> <span class="n">multistep</span> <span class="o">==</span> <span class="mi">0</span>  <span class="c1"># the update is applied now</span>
 
                     <span class="n">batch</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prepare_batch</span><span class="p">(</span><span class="nb">next</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">train_dataset_iter</span><span class="p">),</span> <span class="s2">"train"</span><span class="p">)</span>
 
                     <span class="n">loss</span> <span class="o">=</span> <span class="n">train_step</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">optimizer</span><span class="p">,</span> <span class="n">batch</span><span class="p">,</span> <span class="n">rngs</span><span class="o">.</span><span class="n">train_step</span><span class="p">())</span>
                     <span class="c1"># update the parameters ema</span>
-                    <span class="k">if</span> <span class="n">j</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"multistep"</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                    <span class="k">if</span> <span class="n">end_of_group</span><span class="p">:</span>
                         <span class="n">ema_step</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ema_model</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">ema_optimizer</span><span class="p">)</span>
 
                     <span class="n">decay</span> <span class="o">=</span> <span class="mf">0.99</span>
@@ -2175,7 +2226,7 @@ window.runMermaid = runMermaid;</script>
                     <span class="k">else</span><span class="p">:</span>
                         <span class="n">l_train</span> <span class="o">=</span> <span class="n">decay</span> <span class="o">*</span> <span class="n">l_train</span> <span class="o">+</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">decay</span><span class="p">)</span> <span class="o">*</span> <span class="n">loss</span>
 
-                    <span class="k">if</span> <span class="n">j</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">j</span> <span class="o">%</span> <span class="n">val_every</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                    <span class="k">if</span> <span class="n">end_of_group</span> <span class="ow">and</span> <span class="n">u</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">u</span> <span class="o">%</span> <span class="n">val_every</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
                         <span class="n">l_val</span><span class="p">,</span> <span class="n">ratio</span><span class="p">,</span> <span class="n">min_val</span><span class="p">,</span> <span class="n">best_state</span><span class="p">,</span> <span class="n">best_state_ema</span><span class="p">,</span> <span class="n">counter</span> <span class="o">=</span> <span class="p">(</span>
                             <span class="bp">self</span><span class="o">.</span><span class="n">_run_validation</span><span class="p">(</span>
                                 <span class="n">val_step</span><span class="p">,</span> <span class="n">batch_val</span><span class="p">,</span> <span class="n">rng_val</span><span class="p">,</span> <span class="n">min_val</span><span class="p">,</span>
@@ -2184,9 +2235,9 @@ window.runMermaid = runMermaid;</script>
                             <span class="p">)</span>
                         <span class="p">)</span>
 
-                    <span class="k">if</span> <span class="n">save_every</span> <span class="ow">and</span> <span class="n">j</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">j</span> <span class="o">%</span> <span class="n">save_every</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                    <span class="k">if</span> <span class="n">end_of_group</span> <span class="ow">and</span> <span class="n">save_every</span> <span class="ow">and</span> <span class="n">u</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">u</span> <span class="o">%</span> <span class="n">save_every</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
                         <span class="bp">self</span><span class="o">.</span><span class="n">_save_intermediate_checkpoint</span><span class="p">(</span>
-                            <span class="n">intermediate_manager</span><span class="p">,</span> <span class="n">intermediate_manager_ema</span><span class="p">,</span> <span class="n">j</span>
+                            <span class="n">intermediate_manager</span><span class="p">,</span> <span class="n">intermediate_manager_ema</span><span class="p">,</span> <span class="n">u</span>
                         <span class="p">)</span>
 
                     <span class="c1"># print stats</span>
@@ -2197,6 +2248,11 @@ window.runMermaid = runMermaid;</script>
                             <span class="n">counter</span><span class="o">=</span><span class="n">counter</span><span class="p">,</span>
                             <span class="n">val_loss</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">l_val</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
                         <span class="p">)</span>
+
+                    <span class="k">if</span> <span class="n">counter</span> <span class="o">&gt;</span> <span class="n">cmax</span> <span class="ow">and</span> <span class="n">early_stopping</span><span class="p">:</span>
+                        <span class="nb">print</span><span class="p">(</span><span class="s2">"Early stopping"</span><span class="p">)</span>
+                        <span class="bp">self</span><span class="o">.</span><span class="n">_restore_best_state</span><span class="p">(</span><span class="n">best_state</span><span class="p">,</span> <span class="n">best_state_ema</span><span class="p">)</span>
+                        <span class="k">break</span>
         <span class="k">finally</span><span class="p">:</span>
             <span class="c1"># Runs on normal completion, early-stopping break, and any</span>
             <span class="c1"># exception raised out of the loop, so a long-lived manager is</span>

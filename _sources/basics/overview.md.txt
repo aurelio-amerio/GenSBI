@@ -164,7 +164,7 @@ Here's what happens during training:
 
 4. **Validation**:
    - Periodically evaluate on validation set
-   - Save checkpoints if performance improves
+   - Keep the best weights in memory when the loss improves
    - Early stopping if validation loss diverges
 
 During inference:

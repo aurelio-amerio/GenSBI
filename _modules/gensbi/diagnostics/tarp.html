@@ -771,6 +771,8 @@ window.runMermaid = runMermaid;</script>
 <span class="c1"># for uniformity instead of comparing the points of the binned curve. The</span>
 <span class="c1"># confidence panel is drawn from those values as well.</span>
 <span class="c1"># Reverted to single-pass implementation (no bootstrap).</span>
+<span class="c1"># 12-2026: bounds from the range of the truths and the 0.1%-99.9% range of the</span>
+<span class="c1"># samples; constant parameters are dropped.</span>
 <span class="c1"># --------------------------------------------------------------------------</span>
 
 <span class="sd">"""</span>
@@ -781,6 +783,7 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">trained posterior against a set of true values of theta.</span>
 <span class="sd">"""</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Tuple</span><span class="p">,</span> <span class="n">Union</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">field</span>
 
@@ -934,6 +937,11 @@ window.runMermaid = runMermaid;</script>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Estimates coverage of samples given true values `thetas` with the TARP method.</span>
 
+<span class="sd">    The coverage guarantee holds only when the truths ``thetas`` are drawn from</span>
+<span class="sd">    the prior the posterior was trained under. A test set that fixes a</span>
+<span class="sd">    parameter, or covers only a narrow part of its prior, can make a calibrated</span>
+<span class="sd">    posterior look miscalibrated and the other way round.</span>
+
 <span class="sd">    Reference</span>
 <span class="sd">    ---------</span>
 <span class="sd">    Lemos, Coogan et al. (2023). "Sampling-Based Accuracy Testing of Posterior Estimators for General Inference". https://arxiv.org/abs/2302.03026</span>
@@ -947,14 +955,16 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    seed : int, optional</span>
 <span class="sd">        Random seed for sampling reference points. Default is 1.</span>
 <span class="sd">    references : Array, optional</span>
-<span class="sd">        Reference points for the coverage regions. If None, reference points are chosen uniformly from the parameter space.</span>
+<span class="sd">        Reference points for the coverage regions. If None, reference points are chosen</span>
+<span class="sd">        uniformly from the box described in the Notes.</span>
 <span class="sd">    distance : Callable, optional</span>
 <span class="sd">        Distance metric to use when computing the distance. Should accept two tensors and return distance values.</span>
 <span class="sd">        Possible values: ``gensbi.diagnostics.metrics.l1`` or ``gensbi.diagnostics.metrics.l2``. ``l2`` is the default.</span>
 <span class="sd">    num_bins : int, optional</span>
 <span class="sd">        Number of bins to use for the credibility values. If None, then num_tarp_samples // 10 bins are used. Default is 30.</span>
 <span class="sd">    z_score_theta : bool, optional</span>
-<span class="sd">        Whether to normalize parameters before coverage test. Default is True.</span>
+<span class="sd">        Whether to normalize parameters with the box described in the Notes before</span>
+<span class="sd">        the coverage test. Default is True.</span>
 <span class="sd">    bootstrap : bool, optional</span>
 <span class="sd">        Whether to use bootstrap to estimate uncertainties. Default is False.</span>
 <span class="sd">    num_bootstrap : int, optional</span>
@@ -966,6 +976,32 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">        The expected coverage probability ``ecp`` (equation 4 of the paper) on the</span>
 <span class="sd">        grid of credibility levels ``alpha`` (equation 2), with its mean and</span>
 <span class="sd">        uncertainty band. Pass it to :func:`plot_tarp` or :func:`check_tarp`.</span>
+
+<span class="sd">    Raises</span>
+<span class="sd">    ------</span>
+<span class="sd">    ValueError</span>
+<span class="sd">        If ``posterior_samples`` does not have the expected shape, or if every</span>
+<span class="sd">        parameter is constant over the test set, as in a test set with a single</span>
+<span class="sd">        case.</span>
+
+<span class="sd">    Warns</span>
+<span class="sd">    -----</span>
+<span class="sd">    UserWarning</span>
+<span class="sd">        If a parameter is constant over the test set (zero range of its truths,</span>
+<span class="sd">        up to float tolerance). It is left out of the distance, so the result</span>
+<span class="sd">        says nothing about it.</span>
+<span class="sd">    UserWarning</span>
+<span class="sd">        If the truths of a parameter span less than the typical (median over the</span>
+<span class="sd">        test cases) posterior standard deviation, so they are probably not drawn</span>
+<span class="sd">        from the prior there. The result is not changed.</span>
+
+<span class="sd">    Notes</span>
+<span class="sd">    -----</span>
+<span class="sd">    In each parameter the box covers all truths and the range between the 0.1%</span>
+<span class="sd">    and 99.9% quantiles of the finite posterior samples, pooled over the test</span>
+<span class="sd">    cases. sbi uses the plain minimum and maximum of the samples instead; there,</span>
+<span class="sd">    a single far sample stretches the box, which shrinks that parameter in the</span>
+<span class="sd">    distance and can hide its miscalibration.</span>
 <span class="sd">    """</span>
     <span class="n">key</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">PRNGKey</span><span class="p">(</span><span class="n">seed</span><span class="p">)</span>
     <span class="n">thetas</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">thetas</span><span class="p">)</span>
@@ -989,9 +1025,39 @@ window.runMermaid = runMermaid;</script>
     <span class="k">if</span> <span class="n">num_bins</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">num_bins</span> <span class="o">=</span> <span class="n">num_tarp_samples</span> <span class="o">//</span> <span class="mi">10</span>
 
-    <span class="c1"># Generate references once for non-bootstrap; bootstrap regenerates per iteration</span>
-    <span class="k">if</span> <span class="n">references</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">bootstrap</span><span class="p">:</span>
-        <span class="n">references</span> <span class="o">=</span> <span class="n">get_tarp_references</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">thetas</span><span class="p">)</span>
+    <span class="n">constant</span> <span class="o">=</span> <span class="n">_constant_parameters</span><span class="p">(</span><span class="n">thetas</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">constant</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">"Every parameter is constant over the test set, so TARP has nothing "</span>
+            <span class="s2">"to test. This is always so for a test set with a single case. Use "</span>
+            <span class="s2">"several cases, with truths drawn from the prior."</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="n">constant</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+        <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"Parameter(s) </span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">constant</span><span class="p">)</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span><span class="si">}</span><span class="s2"> are constant over "</span>
+            <span class="s2">"the test set and are left out of TARP."</span><span class="p">,</span>
+            <span class="ne">UserWarning</span><span class="p">,</span>
+            <span class="n">stacklevel</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+        <span class="p">)</span>
+    <span class="n">keep</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="o">~</span><span class="n">constant</span><span class="p">)</span>
+
+    <span class="n">finite</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">posterior_samples</span><span class="p">)</span>
+    <span class="n">posterior_width</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span>
+        <span class="n">jnp</span><span class="o">.</span><span class="n">nanmedian</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">std</span><span class="p">(</span><span class="n">posterior_samples</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="n">finite</span><span class="p">),</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+    <span class="p">)</span>
+    <span class="n">narrow</span> <span class="o">=</span> <span class="o">~</span><span class="n">constant</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ptp</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">thetas</span><span class="p">),</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">posterior_width</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">narrow</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+        <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"The truths of parameter(s) </span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">narrow</span><span class="p">)</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span><span class="si">}</span><span class="s2"> span less "</span>
+            <span class="s2">"than the typical posterior width. The test set is probably not drawn "</span>
+            <span class="s2">"from the prior there, and TARP is only valid if it is."</span><span class="p">,</span>
+            <span class="ne">UserWarning</span><span class="p">,</span>
+            <span class="n">stacklevel</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+        <span class="p">)</span>
+
+    <span class="c1"># One box for everything below, the bootstrap resamples included: the</span>
+    <span class="c1"># quantiles sort every sample, which is too slow to repeat per resample.</span>
+    <span class="n">bounds</span> <span class="o">=</span> <span class="n">_get_tarp_bounds</span><span class="p">(</span><span class="n">thetas</span><span class="p">,</span> <span class="n">posterior_samples</span><span class="p">)</span>
 
     <span class="k">if</span> <span class="n">references</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">references</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">references</span><span class="p">)</span>
@@ -999,14 +1065,15 @@ window.runMermaid = runMermaid;</script>
     <span class="c1"># One pass over the pairs as they are. Without bootstrap this is the result;</span>
     <span class="c1"># with bootstrap it provides the per-pair coverage values, which a resampled</span>
     <span class="c1"># set of pairs cannot.</span>
-    <span class="n">ecp</span><span class="p">,</span> <span class="n">alpha</span><span class="p">,</span> <span class="n">coverage_values</span> <span class="o">=</span> <span class="n">_run_tarp_single</span><span class="p">(</span>
-        <span class="n">key</span><span class="p">,</span>
+    <span class="n">ecp</span><span class="p">,</span> <span class="n">alpha</span><span class="p">,</span> <span class="n">coverage_values</span> <span class="o">=</span> <span class="n">_compute_tarp</span><span class="p">(</span>
         <span class="n">posterior_samples</span><span class="p">,</span>
         <span class="n">thetas</span><span class="p">,</span>
-        <span class="n">references</span><span class="p">,</span>
+        <span class="n">_draw_references</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">thetas</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span> <span class="n">bounds</span><span class="p">)</span> <span class="k">if</span> <span class="n">references</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">references</span><span class="p">,</span>
         <span class="n">distance</span><span class="p">,</span>
         <span class="n">num_bins</span><span class="p">,</span>
         <span class="n">z_score_theta</span><span class="p">,</span>
+        <span class="n">keep</span><span class="p">,</span>
+        <span class="n">bounds</span><span class="p">,</span>
     <span class="p">)</span>
 
     <span class="k">if</span> <span class="ow">not</span> <span class="n">bootstrap</span><span class="p">:</span>
@@ -1038,6 +1105,8 @@ window.runMermaid = runMermaid;</script>
         <span class="n">num_bins</span><span class="p">,</span>
         <span class="n">z_score_theta</span><span class="p">,</span>
         <span class="n">num_bootstrap</span><span class="p">,</span>
+        <span class="n">keep</span><span class="p">,</span>
+        <span class="n">bounds</span><span class="p">,</span>
     <span class="p">)</span>
 
     <span class="n">ecp_mean</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">ecp</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
@@ -1056,27 +1125,6 @@ window.runMermaid = runMermaid;</script>
 
 
 
-<div class="viewcode-block" id="_run_tarp_single">
-<a class="viewcode-back" href="../../../api/gensbi/diagnostics/tarp/index.html#gensbi.diagnostics._run_tarp_single">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">_run_tarp_single</span><span class="p">(</span>
-    <span class="n">rng_key</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
-    <span class="n">posterior_samples</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
-    <span class="n">thetas</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
-    <span class="n">references</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Array</span><span class="p">],</span>
-    <span class="n">distance</span><span class="p">:</span> <span class="n">Callable</span><span class="p">,</span>
-    <span class="n">num_bins</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
-    <span class="n">z_score_theta</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">Array</span><span class="p">,</span> <span class="n">Array</span><span class="p">,</span> <span class="n">Array</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">"""Runs a single iteration of TARP."""</span>
-    <span class="k">if</span> <span class="n">references</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">references</span> <span class="o">=</span> <span class="n">get_tarp_references</span><span class="p">(</span><span class="n">rng_key</span><span class="p">,</span> <span class="n">thetas</span><span class="p">)</span>
-
-    <span class="k">return</span> <span class="n">_compute_tarp</span><span class="p">(</span>
-        <span class="n">posterior_samples</span><span class="p">,</span> <span class="n">thetas</span><span class="p">,</span> <span class="n">references</span><span class="p">,</span> <span class="n">distance</span><span class="p">,</span> <span class="n">num_bins</span><span class="p">,</span> <span class="n">z_score_theta</span>
-    <span class="p">)</span></div>
-
-
-
 <div class="viewcode-block" id="_run_tarp_bootstrap">
 <a class="viewcode-back" href="../../../api/gensbi/diagnostics/tarp/index.html#gensbi.diagnostics._run_tarp_bootstrap">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">_run_tarp_bootstrap</span><span class="p">(</span>
@@ -1088,6 +1136,8 @@ window.runMermaid = runMermaid;</script>
     <span class="n">num_bins</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
     <span class="n">z_score_theta</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span>
     <span class="n">num_bootstrap</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">keep</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
+    <span class="n">bounds</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">Array</span><span class="p">,</span> <span class="n">Array</span><span class="p">],</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">Array</span><span class="p">,</span> <span class="n">Array</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Bootstrap TARP: resample (theta, posterior) pairs with replacement.</span>
 
@@ -1107,7 +1157,7 @@ window.runMermaid = runMermaid;</script>
         <span class="n">boot_thetas</span> <span class="o">=</span> <span class="n">thetas</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span>
 
         <span class="k">if</span> <span class="n">references</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">curr_references</span> <span class="o">=</span> <span class="n">get_tarp_references</span><span class="p">(</span><span class="n">rng_ref</span><span class="p">,</span> <span class="n">boot_thetas</span><span class="p">)</span>
+            <span class="n">curr_references</span> <span class="o">=</span> <span class="n">_draw_references</span><span class="p">(</span><span class="n">rng_ref</span><span class="p">,</span> <span class="n">thetas</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span> <span class="n">bounds</span><span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">curr_references</span> <span class="o">=</span> <span class="n">references</span>
 
@@ -1118,6 +1168,8 @@ window.runMermaid = runMermaid;</script>
             <span class="n">distance</span><span class="p">,</span>
             <span class="n">num_bins</span><span class="p">,</span>
             <span class="n">z_score_theta</span><span class="p">,</span>
+            <span class="n">keep</span><span class="p">,</span>
+            <span class="n">bounds</span><span class="p">,</span>
         <span class="p">)</span>
         <span class="k">return</span> <span class="n">carry</span><span class="p">,</span> <span class="p">(</span><span class="n">ecp</span><span class="p">,</span> <span class="n">alpha</span><span class="p">)</span>
 
@@ -1136,9 +1188,11 @@ window.runMermaid = runMermaid;</script>
     <span class="n">posterior_samples</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
     <span class="n">thetas</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
     <span class="n">references</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
-    <span class="n">distance</span><span class="p">:</span> <span class="n">Callable</span> <span class="o">=</span> <span class="n">l2</span><span class="p">,</span>
-    <span class="n">num_bins</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="mi">30</span><span class="p">,</span>
-    <span class="n">z_score_theta</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">distance</span><span class="p">:</span> <span class="n">Callable</span><span class="p">,</span>
+    <span class="n">num_bins</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">z_score_theta</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span>
+    <span class="n">keep</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
+    <span class="n">bounds</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">Array</span><span class="p">,</span> <span class="n">Array</span><span class="p">],</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">Array</span><span class="p">,</span> <span class="n">Array</span><span class="p">,</span> <span class="n">Array</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Core TARP computation (JIT-compiled).</span>
@@ -1150,20 +1204,29 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    (Algorithm 2, Eq. 4 in Lemos et al.). Under perfect calibration,</span>
 <span class="sd">    f_i ~ Uniform(0, 1), so the empirical CDF of {f_i} should follow the</span>
 <span class="sd">    diagonal.</span>
+
+<span class="sd">    ``keep``, shape ``(dim_theta,)``, is True for the parameters that enter the</span>
+<span class="sd">    distance and False for those left out. ``bounds`` is the box from</span>
+<span class="sd">    :func:`_get_tarp_bounds`, used if ``z_score_theta`` is True.</span>
 <span class="sd">    """</span>
     <span class="n">num_posterior_samples</span><span class="p">,</span> <span class="n">num_tarp_samples</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">posterior_samples</span><span class="o">.</span><span class="n">shape</span>
 
     <span class="k">if</span> <span class="n">z_score_theta</span><span class="p">:</span>
-        <span class="c1"># Normalize all arrays to [0, 1] per dimension so that the distance</span>
+        <span class="c1"># Map the box to [0, 1] per dimension in all arrays so that the distance</span>
         <span class="c1"># metric treats all dimensions equally. References must be normalized</span>
         <span class="c1"># with the same bounds as thetas.</span>
-        <span class="n">lo</span> <span class="o">=</span> <span class="n">thetas</span><span class="o">.</span><span class="n">min</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">keepdims</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-        <span class="n">hi</span> <span class="o">=</span> <span class="n">thetas</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">keepdims</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">lo</span><span class="p">,</span> <span class="n">hi</span> <span class="o">=</span> <span class="n">bounds</span>
         <span class="n">denom</span> <span class="o">=</span> <span class="n">hi</span> <span class="o">-</span> <span class="n">lo</span> <span class="o">+</span> <span class="mf">1e-10</span>  <span class="c1"># avoid division by zero for constant dimensions</span>
 
         <span class="n">posterior_samples</span> <span class="o">=</span> <span class="p">(</span><span class="n">posterior_samples</span> <span class="o">-</span> <span class="n">lo</span><span class="p">)</span> <span class="o">/</span> <span class="n">denom</span>
         <span class="n">thetas</span> <span class="o">=</span> <span class="p">(</span><span class="n">thetas</span> <span class="o">-</span> <span class="n">lo</span><span class="p">)</span> <span class="o">/</span> <span class="n">denom</span>
         <span class="n">references</span> <span class="o">=</span> <span class="p">(</span><span class="n">references</span> <span class="o">-</span> <span class="n">lo</span><span class="p">)</span> <span class="o">/</span> <span class="n">denom</span>
+
+    <span class="c1"># A left-out parameter is set to zero in all three arrays, so it adds</span>
+    <span class="c1"># nothing to the distances, even if some of its draws are not finite.</span>
+    <span class="n">posterior_samples</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">keep</span><span class="p">,</span> <span class="n">posterior_samples</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
+    <span class="n">thetas</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">keep</span><span class="p">,</span> <span class="n">thetas</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
+    <span class="n">references</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">keep</span><span class="p">,</span> <span class="n">references</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
 
     <span class="c1"># For each simulation i, compute f_i = |{s : d(r_i, s) &lt; d(r_i, θ_i)}| / N_post.</span>
     <span class="c1"># f_i is the fraction of posterior samples closer to the reference than</span>
@@ -1190,13 +1253,79 @@ window.runMermaid = runMermaid;</script>
 
 
 
-<div class="viewcode-block" id="get_tarp_references">
-<a class="viewcode-back" href="../../../api/gensbi/diagnostics/tarp/index.html#gensbi.diagnostics.get_tarp_references">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">get_tarp_references</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">thetas</span><span class="p">:</span> <span class="n">Array</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Array</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Sample reference points uniformly from the bounding box of theta."""</span>
+<div class="viewcode-block" id="_constant_parameters">
+<a class="viewcode-back" href="../../../api/gensbi/diagnostics/tarp/index.html#gensbi.diagnostics._constant_parameters">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">_constant_parameters</span><span class="p">(</span><span class="n">thetas</span><span class="p">:</span> <span class="n">Array</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""True for each parameter whose truth does not vary over the test set."""</span>
+    <span class="n">thetas</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">thetas</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">ptp</span><span class="p">(</span><span class="n">thetas</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mf">1e-6</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">thetas</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="_get_tarp_bounds">
+<a class="viewcode-back" href="../../../api/gensbi/diagnostics/tarp/index.html#gensbi.diagnostics._get_tarp_bounds">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">_get_tarp_bounds</span><span class="p">(</span>
+    <span class="n">thetas</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span> <span class="n">posterior_samples</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Array</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">Array</span><span class="p">,</span> <span class="n">Array</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Per-parameter bounds of the box used for rescaling and for the references.</span>
+
+<span class="sd">    The box covers all truths and, if given, the 0.1% to 99.9% range of the</span>
+<span class="sd">    finite posterior samples, pooled over the test cases. Unlike a plain min and</span>
+<span class="sd">    max, it does not depend on a single far or non-finite sample.</span>
+<span class="sd">    """</span>
     <span class="n">lo</span> <span class="o">=</span> <span class="n">thetas</span><span class="o">.</span><span class="n">min</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
     <span class="n">hi</span> <span class="o">=</span> <span class="n">thetas</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">uniform</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">thetas</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span> <span class="n">minval</span><span class="o">=</span><span class="n">lo</span><span class="p">,</span> <span class="n">maxval</span><span class="o">=</span><span class="n">hi</span><span class="p">)</span></div>
+    <span class="k">if</span> <span class="n">posterior_samples</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">finite</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">posterior_samples</span><span class="p">)</span>
+        <span class="n">q_lo</span><span class="p">,</span> <span class="n">q_hi</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">nanquantile</span><span class="p">(</span>
+            <span class="n">jnp</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">finite</span><span class="p">,</span> <span class="n">posterior_samples</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">nan</span><span class="p">),</span>
+            <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.001</span><span class="p">,</span> <span class="mf">0.999</span><span class="p">]),</span>
+            <span class="n">axis</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span>
+        <span class="p">)</span>
+        <span class="n">lo</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">minimum</span><span class="p">(</span><span class="n">lo</span><span class="p">,</span> <span class="n">q_lo</span><span class="p">)</span>
+        <span class="n">hi</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">maximum</span><span class="p">(</span><span class="n">hi</span><span class="p">,</span> <span class="n">q_hi</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">lo</span><span class="p">,</span> <span class="n">hi</span></div>
+
+
+
+<div class="viewcode-block" id="_draw_references">
+<a class="viewcode-back" href="../../../api/gensbi/diagnostics/tarp/index.html#gensbi.diagnostics._draw_references">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">_draw_references</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span> <span class="n">shape</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="n">bounds</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">Array</span><span class="p">,</span> <span class="n">Array</span><span class="p">]</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Array</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Reference points, uniform in the box."""</span>
+    <span class="n">lo</span><span class="p">,</span> <span class="n">hi</span> <span class="o">=</span> <span class="n">bounds</span>
+    <span class="k">return</span> <span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">uniform</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">shape</span><span class="p">,</span> <span class="n">minval</span><span class="o">=</span><span class="n">lo</span><span class="p">,</span> <span class="n">maxval</span><span class="o">=</span><span class="n">hi</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="get_tarp_references">
+<a class="viewcode-back" href="../../../api/gensbi/diagnostics/tarp/index.html#gensbi.diagnostics.get_tarp_references">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">get_tarp_references</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span> <span class="n">thetas</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span> <span class="n">posterior_samples</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Array</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Array</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Sample reference points uniformly from a bounding box of the parameters.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    key : Array</span>
+<span class="sd">        JAX random key.</span>
+<span class="sd">    thetas : Array</span>
+<span class="sd">        True parameters. Shape: (num_tarp_samples, dim_theta).</span>
+<span class="sd">    posterior_samples : Array, optional</span>
+<span class="sd">        Posterior samples, shape (num_posterior_samples, num_tarp_samples,</span>
+<span class="sd">        dim_theta). If given, the box covers the range between their 0.1% and</span>
+<span class="sd">        99.9% quantiles as well as the truths, as in :func:`run_tarp`.</span>
+
+<span class="sd">    Returns</span>
+<span class="sd">    -------</span>
+<span class="sd">    Array</span>
+<span class="sd">        Reference points, with the shape of ``thetas``.</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">_draw_references</span><span class="p">(</span>
+        <span class="n">key</span><span class="p">,</span> <span class="n">thetas</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span> <span class="n">_get_tarp_bounds</span><span class="p">(</span><span class="n">thetas</span><span class="p">,</span> <span class="n">posterior_samples</span><span class="p">)</span>
+    <span class="p">)</span></div>
 
 
 

@@ -107,11 +107,40 @@ Module Contents
       
       Construct a KL annealing schedule for training.
 
-      :param nsteps: Number of training steps.
+      :param nsteps: Number of weight updates.
       :type nsteps: int
 
-      :returns: **schedule** -- KL weight schedule function.
+      :returns: **schedule** -- KL weight as a function of the weight-update index.
       :rtype: Callable
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _get_lr_schedule()
+
+      
+      Construct the learning rate schedule: linear warm-up, constant, cosine decay.
+
+      ``training_config["warmup_steps"]`` and ``training_config["nsteps"]``
+      are counted in weight updates, as is the argument of the schedule.
+
+      :returns: **schedule** -- Learning rate as a function of the weight-update index.
+      :rtype: optax.Schedule
 
 
 
@@ -322,7 +351,10 @@ Module Contents
 
       :param rngs: Random number generators for training/validation steps.
       :type rngs: nnx.Rngs
-      :param nsteps: Number of training steps. If None, uses the value from training config.
+      :param nsteps: Number of weight updates; the loop runs
+                     ``nsteps * training_config["multistep"]`` mini-batches. If None,
+                     uses ``training_config["nsteps"]``. The learning rate schedule
+                     always follows ``training_config["nsteps"]``.
       :type nsteps: int, optional
       :param save_model: Whether to save the model after training.
       :type save_model: bool, optional

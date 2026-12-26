@@ -669,13 +669,16 @@ See <cite>JointPipeline</cite> and <cite>ConditionalPipeline</cite> for concrete
 <tr class="row-odd"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline._sample_concat_axis" title="gensbi.recipes.pipeline._sample_concat_axis"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_sample_concat_axis</span></code></a>(sampler_kwargs)</p></td>
 <td><p>Axis carrying the sample dimension in a sampler's output.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline._validate_chunk_size" title="gensbi.recipes.pipeline._validate_chunk_size"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_validate_chunk_size</span></code></a>(chunk_size)</p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline._snapshot_state" title="gensbi.recipes.pipeline._snapshot_state"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_snapshot_state</span></code></a>(module)</p></td>
+<td><p>Full state of <code class="docutils literal notranslate"><span class="pre">module</span></code>, detached from its live variables.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline._validate_chunk_size" title="gensbi.recipes.pipeline._validate_chunk_size"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_validate_chunk_size</span></code></a>(chunk_size)</p></td>
 <td><p>Reject non-positive chunk sizes before any chunk arithmetic.</p></td>
 </tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline._warn_if_not_fp32_master_weights" title="gensbi.recipes.pipeline._warn_if_not_fp32_master_weights"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_warn_if_not_fp32_master_weights</span></code></a>(model)</p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline._warn_if_not_fp32_master_weights" title="gensbi.recipes.pipeline._warn_if_not_fp32_master_weights"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_warn_if_not_fp32_master_weights</span></code></a>(model)</p></td>
 <td><p>Warn when trainable params are not fp32 master weights.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline.ema_step" title="gensbi.recipes.pipeline.ema_step"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ema_step</span></code></a>(ema_model, model, ema_optimizer)</p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline.ema_step" title="gensbi.recipes.pipeline.ema_step"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ema_step</span></code></a>(ema_model, model, ema_optimizer)</p></td>
 <td><p>Update EMA model with current model parameters.</p></td>
 </tr>
 </tbody>
@@ -722,6 +725,22 @@ to <code class="docutils literal notranslate"><span class="pre">training_config[
 <dd><p>Construct the EMA optimizer for maintaining an exponential moving average of model parameters.
 :returns: <strong>ema_optimizer</strong> – The EMA optimizer instance.
 :rtype: ModelEMA</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._get_lr_schedule">
+<span class="sig-name descname"><span class="pre">_get_lr_schedule</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._get_lr_schedule"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._get_lr_schedule" title="Link to this definition">#</a></dt>
+<dd><p>Construct the learning rate schedule: linear warm-up, constant, cosine decay.</p>
+<p><code class="docutils literal notranslate"><span class="pre">training_config[&quot;warmup_steps&quot;]</span></code> and <code class="docutils literal notranslate"><span class="pre">training_config[&quot;nsteps&quot;]</span></code>
+are counted in weight updates, as is the argument of the schedule.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>schedule</strong> – Learning rate as a function of the weight-update index.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p>optax.Schedule</p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py method">
@@ -826,8 +845,9 @@ arrays into the model state (buffer writes, imports). With no
 <li><p><strong>batch_val</strong> (<em>Any</em>) – Fixed validation batch.</p></li>
 <li><p><strong>rng_val</strong> (<em>jax.random.PRNGKey</em>) – Fixed validation RNG key.</p></li>
 <li><p><strong>min_val</strong> (<em>float</em>) – Best validation loss seen so far.</p></li>
-<li><p><strong>best_state</strong> (<em>nnx.State</em>) – Current best model state.</p></li>
-<li><p><strong>best_state_ema</strong> (<em>nnx.State</em>) – Current best EMA model state.</p></li>
+<li><p><strong>best_state</strong> (<em>nnx.State</em><em> or </em><em>None</em>) – Current best model state. Only recorded if
+<code class="docutils literal notranslate"><span class="pre">training_config[&quot;early_stopping&quot;]</span></code> is on, as is <code class="docutils literal notranslate"><span class="pre">best_state_ema</span></code>.</p></li>
+<li><p><strong>best_state_ema</strong> (<em>nnx.State</em><em> or </em><em>None</em>) – Current best EMA model state.</p></li>
 <li><p><strong>counter</strong> (<em>int</em>) – Early-stopping patience counter.</p></li>
 <li><p><strong>val_error_ratio</strong> (<em>float</em>) – Threshold ratio for incrementing the counter.</p></li>
 <li><p><strong>loss_array</strong> (<em>list</em>) – Training loss history (mutated in place).</p></li>
@@ -840,8 +860,8 @@ arrays into the model state (buffer writes, imports). With no
 <li><p><strong>l_val</strong> (<em>float</em>) – Validation loss for this step.</p></li>
 <li><p><strong>ratio</strong> (<em>float</em>) – Ratio of current validation loss to best.</p></li>
 <li><p><strong>min_val</strong> (<em>float</em>) – Updated best validation loss.</p></li>
-<li><p><strong>best_state</strong> (<em>nnx.State</em>) – Updated best model state.</p></li>
-<li><p><strong>best_state_ema</strong> (<em>nnx.State</em>) – Updated best EMA model state.</p></li>
+<li><p><strong>best_state</strong> (<em>nnx.State or None</em>) – Updated best model state.</p></li>
+<li><p><strong>best_state_ema</strong> (<em>nnx.State or None</em>) – Updated best EMA model state.</p></li>
 <li><p><strong>counter</strong> (<em>int</em>) – Updated early-stopping counter.</p></li>
 </ul>
 </p>
@@ -1116,8 +1136,9 @@ the final checkpoint was never written, but the last intermediate
 was.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>step</strong> (<em>int</em><em>, </em><em>optional</em>) – Intermediate step to restore. If None (default), restores the
-latest step found under <code class="docutils literal notranslate"><span class="pre">wip</span></code>.</p>
+<dd class="field-odd"><p><strong>step</strong> (<em>int</em><em>, </em><em>optional</em>) – Intermediate checkpoint to restore, labelled by weight-update
+index. If None (default), restores the latest one found under
+<code class="docutils literal notranslate"><span class="pre">wip</span></code>.</p>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
 <dd class="field-even"><p><strong>step</strong> – The step that was actually restored (useful when <code class="docutils literal notranslate"><span class="pre">step=None</span></code>).</p>
@@ -1216,7 +1237,11 @@ condition; it cannot override <code class="docutils literal notranslate"><span c
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>rngs</strong> (<em>nnx.Rngs</em>) – Random number generators for training/validation steps.</p></li>
-<li><p><strong>nsteps</strong> (<em>Optional</em><em>[</em><em>int</em><em>]</em>)</p></li>
+<li><p><strong>nsteps</strong> (<em>int</em><em>, </em><em>optional</em>) – Number of weight updates; the loop runs
+<code class="docutils literal notranslate"><span class="pre">nsteps</span> <span class="pre">*</span> <span class="pre">training_config[&quot;multistep&quot;]</span></code> mini-batches. If None
+(default), uses <code class="docutils literal notranslate"><span class="pre">training_config[&quot;nsteps&quot;]</span></code>. The learning rate
+schedule always follows <code class="docutils literal notranslate"><span class="pre">training_config[&quot;nsteps&quot;]</span></code>.</p></li>
+<li><p><strong>save_model</strong> (<em>bool</em><em>, </em><em>optional</em>) – Whether to save the model after training. Default is True.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -1345,7 +1370,7 @@ condition; it cannot override <code class="docutils literal notranslate"><span c
 <dd><p>Bases: <code class="xref py py-obj docutils literal notranslate"><span class="pre">flax.nnx.Optimizer</span></code></p>
 <p>Exponential Moving Average (EMA) optimizer for maintaining a smoothed version of model parameters.</p>
 <p>This optimizer keeps an exponential moving average of the model parameters, which can help stabilize training
-and improve evaluation performance. The EMA parameters are updated at each training step.</p>
+and improve evaluation performance. The training loop updates the EMA parameters after each weight update.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -1448,6 +1473,26 @@ any explicit time grid).</p>
 </dd></dl>
 
 <dl class="py function">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline._snapshot_state">
+<span class="sig-prename descclassname"><span class="pre">gensbi.recipes.pipeline.</span></span><span class="sig-name descname"><span class="pre">_snapshot_state</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">module</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#_snapshot_state"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline._snapshot_state" title="Link to this definition">#</a></dt>
+<dd><p>Full state of <code class="docutils literal notranslate"><span class="pre">module</span></code>, detached from its live variables.</p>
+<p><code class="docutils literal notranslate"><span class="pre">nnx.state</span></code> alone returns the module’s own variables, which keep
+following the module as it trains.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>module</strong> (<em>nnx.Module</em>) – Module to snapshot.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>State that later in-place updates of <code class="docutils literal notranslate"><span class="pre">module</span></code> leave unchanged. The
+arrays themselves are immutable and are shared, not copied.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>nnx.State</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
 <dt class="sig sig-object py" id="gensbi.recipes.pipeline._validate_chunk_size">
 <span class="sig-prename descclassname"><span class="pre">gensbi.recipes.pipeline.</span></span><span class="sig-name descname"><span class="pre">_validate_chunk_size</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">chunk_size</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#_validate_chunk_size"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline._validate_chunk_size" title="Link to this definition">#</a></dt>
 <dd><p>Reject non-positive chunk sizes before any chunk arithmetic.</p>
@@ -1537,6 +1582,7 @@ AdamW moment accumulation and make optax.ema unable to integrate
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#module-contents">Module Contents</a><ul class="nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline</span></code></a><ul class="nav section-nav flex-column">
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._get_ema_optimizer"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._get_ema_optimizer()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._get_lr_schedule"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._get_lr_schedule()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._get_optimizer"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._get_optimizer()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._make_model"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._make_model()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._place_batch_or_replicate"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._place_batch_or_replicate()</span></code></a></li>
@@ -1595,6 +1641,7 @@ AdamW moment accumulation and make optax.ema unable to integrate
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline._cast_state_to_target_dtypes"><code class="docutils literal notranslate"><span class="pre">_cast_state_to_target_dtypes()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline._chunked_draw"><code class="docutils literal notranslate"><span class="pre">_chunked_draw()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline._sample_concat_axis"><code class="docutils literal notranslate"><span class="pre">_sample_concat_axis()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline._snapshot_state"><code class="docutils literal notranslate"><span class="pre">_snapshot_state()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline._validate_chunk_size"><code class="docutils literal notranslate"><span class="pre">_validate_chunk_size()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline._warn_if_not_fp32_master_weights"><code class="docutils literal notranslate"><span class="pre">_warn_if_not_fp32_master_weights()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.ema_step"><code class="docutils literal notranslate"><span class="pre">ema_step()</span></code></a></li>
