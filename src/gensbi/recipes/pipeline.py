@@ -953,27 +953,43 @@ class AbstractPipeline(abc.ABC):
         return
 
     def restore_intermediate(self, step=None):
-        """Restore model and EMA model from an intermediate ``wip`` checkpoint.
+        """Restore model and EMA model from an intermediate checkpoint.
 
-        Mirrors :meth:`restore_model` exactly (item template, dtype cast,
-        ``nnx.merge``) but targets the ``wip``/``wip_ema`` subdirectories
-        written by periodic ``training.save_every`` checkpoints, not the
-        final checkpoint. This is the recovery path after a wall-time kill:
-        the final checkpoint was never written, but the last intermediate
-        was.
+        An intermediate checkpoint is one written while training: the final
+        checkpoint of :meth:`save_model` is read by :meth:`restore_model`
+        instead. This is the way to the weights after a job was killed or
+        stopped before its end.
+
+        If ``checkpoint_dir`` holds training checkpoints (``training/``, written
+        with ``checkpoint_training``), only their model and EMA weights are
+        loaded. Otherwise the ``wip``/``wip_ema`` checkpoints of
+        ``save_every`` / ``checkpoint_every`` are read. Nothing on disk is
+        changed, and the pipeline needs no data loaders.
 
         Parameters
         ----------
         step : int, optional
-            Intermediate checkpoint to restore, labelled by weight-update
-            index. If None (default), restores the latest one found under
-            ``wip``.
+            Checkpoint to restore, labelled by the number of weight updates. If
+            None (default), the newest one; of the training checkpoints, the
+            newest that can be read.
 
         Returns
         -------
         step : int
             The step that was actually restored (useful when ``step=None``).
+
+        Raises
+        ------
+        FileNotFoundError
+            If there is no intermediate checkpoint, or none at ``step``. With
+            training checkpoints present, ``wip`` is not looked at.
+        ValueError
+            If there are training checkpoints but their weights cannot be read
+            into this model, or one was written in a newer format.
         """
+        if latest_training_step(self.training_config["checkpoint_dir"]) is not None:
+            return self._restore_from_training_checkpoint(step)
+
         wip_dir = os.path.join(self.training_config["checkpoint_dir"], "wip")
         wip_dir_ema = os.path.join(self.training_config["checkpoint_dir"], "wip_ema")
 
@@ -1022,6 +1038,40 @@ class AbstractPipeline(abc.ABC):
         self._wrap_model()
 
         print(f"Restored model from intermediate checkpoint @ step {step}")
+        return step
+
+    def _restore_from_training_checkpoint(self, step: Optional[int]) -> int:
+        """The part of :meth:`restore_intermediate` that reads ``training/``."""
+        checkpoint_dir = self.training_config["checkpoint_dir"]
+        nodes = {"model": self.model, "ema_model": self.ema_model}
+        try:
+            step, states, _, _ = read_training_checkpoint(
+                checkpoint_dir,
+                {name: nnx.state(node) for name, node in nodes.items()},
+                step=step,
+            )
+        except ValueError as error:
+            # Only the error for unreadable checkpoints has a cause; it advises
+            # this very method. The one for a newer format can stand as it is.
+            if error.__cause__ is None:
+                raise
+            raise ValueError(
+                f"no weights can be read from the training checkpoints in "
+                f"{checkpoint_dir}: either the model differs from the saved one, "
+                "or the files are damaged"
+            ) from error
+        for name, restored in states.items():
+            node = nodes[name]
+            nnx.update(node, _cast_state_to_target_dtypes(restored, nnx.state(node)))
+
+        self.model.eval()
+        self.ema_model.eval()
+
+        # wrap models
+        self._reshard()
+        self._wrap_model()
+
+        print(f"Restored model from training checkpoint @ step {step}")
         return step
 
     def export_safetensors(self, path, *, ema=True, metadata=None, wrt=None):

@@ -927,3 +927,124 @@ def test_a_single_read_error_loses_no_checkpoint(tmp_path, monkeypatch, capsys):
     assert "loaded the training checkpoint @ step 8" in capsys.readouterr().out
     _assert_trees_equal(_trees(c), _trees(a))
     assert lc == la
+
+
+# ---------------------------------------------------------------------------
+# restore_intermediate, safetensors
+# ---------------------------------------------------------------------------
+
+
+def _model_weights(pipeline):
+    return _weights(pipeline.model), _weights(pipeline.ema_model)
+
+
+def _assert_weights_differ(a, b):
+    with pytest.raises(AssertionError):
+        _assert_trees_equal(a, b)
+
+
+def _files(folder):
+    return {
+        str(path): (path.stat().st_size, path.stat().st_mtime_ns)
+        for path in folder.rglob("*")
+    }
+
+
+def _record_weights(pipeline, method):
+    """Keep the weights the pipeline holds at every call of ``method``."""
+    recorded = []
+    write = getattr(pipeline, method)
+
+    def recording(*args):
+        recorded.append(_model_weights(pipeline))
+        return write(*args)
+
+    setattr(pipeline, method, recording)
+    return recorded
+
+
+@pytest.mark.parametrize("damage", [None, "optimizer"])
+def test_restore_intermediate_reads_a_training_checkpoint(tmp_path, damage):
+    b = _resumable(tmp_path)
+    _train(b, stop_at=5)
+    if damage:  # only the weights are needed
+        shutil.rmtree(tmp_path / "ckpt" / "training" / "5" / damage)
+    before = _files(tmp_path / "ckpt")
+
+    c = _pipeline(tmp_path, train_dataset=None, val_dataset=None)
+    assert c.restore_intermediate() == 5
+    _assert_trees_equal(_model_weights(c), _model_weights(b))
+    _assert_weights_differ(_weights(c.model), _weights(c.ema_model))
+    assert c.model.drop.deterministic and c.ema_model.drop.deterministic
+    assert c.model_wrapped is not None and c.ema_model_wrapped is not None
+    assert _files(tmp_path / "ckpt") == before
+
+
+def test_restore_intermediate_at_a_given_step(tmp_path):
+    b = _resumable(tmp_path, checkpoint_every=4)
+    recorded = _record_weights(b, "_save_train_state")
+    _train(b, stop_at=8)
+
+    c = _pipeline(tmp_path)
+    assert c.restore_intermediate(step=4) == 4
+    _assert_trees_equal(_model_weights(c), recorded[0])
+    _assert_weights_differ(recorded[0], recorded[1])
+
+
+def test_restore_intermediate_does_not_take_a_step_from_wip(tmp_path):
+    _train(_pipeline(tmp_path, save_every=4))
+    _train(_resumable(tmp_path), stop_at=5)
+    assert _steps(tmp_path / "ckpt" / "wip") == [4, 8]
+    with pytest.raises(FileNotFoundError, match="step 4"):
+        _pipeline(tmp_path).restore_intermediate(step=4)
+
+
+def test_restore_intermediate_of_another_model_raises(tmp_path):
+    _train(_resumable(tmp_path), stop_at=5)
+    c = _pipeline(tmp_path)
+    c.model = DropoutConditionalModel(0, width=4)
+    with pytest.raises(ValueError, match="differs from the saved one") as error:
+        c.restore_intermediate()
+    assert "restore_intermediate()" not in str(error.value)
+    assert isinstance(error.value.__cause__, ValueError)
+
+
+def test_restore_intermediate_of_a_newer_format_says_so(tmp_path, monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "gensbi.recipes.pipeline.PROGRESS_VERSION", PROGRESS_VERSION + 1
+        )
+        _train(_resumable(tmp_path), stop_at=5)
+    with pytest.raises(ValueError, match=f"version {PROGRESS_VERSION + 1}"):
+        _pipeline(tmp_path).restore_intermediate()
+
+
+def test_restore_intermediate_still_reads_wip(tmp_path):
+    b = _pipeline(tmp_path, save_every=4)
+    recorded = _record_weights(b, "_save_intermediate_checkpoint")
+    _train(b)
+
+    c = _pipeline(tmp_path)
+    assert c.restore_intermediate() == 8
+    _assert_trees_equal(_model_weights(c), recorded[1])
+    _assert_weights_differ(recorded[0], recorded[1])
+
+
+def test_safetensors_after_a_resumed_run(tmp_path):
+    a = _resumable(tmp_path / "a")
+    _train(a)
+    _train(_resumable(tmp_path / "b"), stop_at=5)
+    b = _resumable(tmp_path / "b")
+    _train(b)
+
+    imported = []
+    for name, source in (("a", a), ("b", b)):
+        fresh = _pipeline(tmp_path / name, train_dataset=None, val_dataset=None)
+        untrained = _model_weights(fresh)
+        for ema in (True, False):
+            path = tmp_path / f"{name}_{ema}.safetensors"
+            source.export_safetensors(path, ema=ema)
+            fresh.import_safetensors(path, ema=ema)
+        imported.append(_model_weights(fresh))
+        _assert_weights_differ(imported[-1], untrained)
+    _assert_trees_equal(*imported)
