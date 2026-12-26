@@ -47,6 +47,7 @@ from gensbi.recipes.training_checkpoint import (
     encode_loader_state,
     fingerprints_match,
     latest_training_step,
+    move_training_steps_aside,
     open_training_manager,
     read_training_checkpoint,
     write_training_checkpoint,
@@ -1430,6 +1431,36 @@ class AbstractPipeline(abc.ABC):
                 stacklevel=3,
             )
 
+    def _move_damaged_aside(self, damaged: list, step: int) -> None:
+        """Move the training checkpoints that could not be read out of the way.
+
+        Parameters
+        ----------
+        damaged : list of int
+            Their steps; nothing is done if there are none.
+        step : int
+            The step the training continues from.
+
+        Warns
+        -----
+        UserWarning
+            If there are any, telling where they are and what to do with them.
+        """
+        if not damaged:
+            return
+        checkpoint_dir = self.training_config["checkpoint_dir"]
+        moved = move_training_steps_aside(checkpoint_dir, damaged)
+        warnings.warn(
+            f"the training checkpoints at steps {damaged} could not be read and "
+            f"were moved to {', '.join(moved)}; the training continues from step "
+            f"{step}. If one is readable after all (the error, logged above, may "
+            "have been temporary), it can be continued from: remove the newer ones "
+            f"in {os.path.join(checkpoint_dir, TRAINING_DIR)} and move it back there "
+            "under its step number. Otherwise delete it to free disk space.",
+            UserWarning,
+            stacklevel=3,
+        )
+
     def _final_checkpoint_steps(self) -> list:
         """Steps of the final checkpoints of the model and of the EMA model.
 
@@ -1597,7 +1628,7 @@ class AbstractPipeline(abc.ABC):
         -------
         LoadedCheckpoint or None
             The stored bookkeeping and the newer steps that could not be read;
-            the caller deletes these before it writes a checkpoint. None if
+            the caller moves these aside before it writes a checkpoint. None if
             ``checkpoint_dir`` holds no training checkpoint and nothing was
             changed.
 
@@ -1771,10 +1802,12 @@ class AbstractPipeline(abc.ABC):
             ``<checkpoint_dir>/training``, and to continue from the newest
             checkpoint there: every ``training_config["checkpoint_every"]``
             weight updates, at a planned stop and at the end. If the newest one
-            cannot be read, the training continues from the one before it and
-            deletes the damaged one. The random keys of a resumed training are
-            the stored ones, not those of ``rngs``. If None (default), uses
+            cannot be read, the training continues from the one before it, and
+            the unreadable one is moved to ``<checkpoint_dir>/training_damaged``.
+            The random keys of a resumed training are the stored ones, not those
+            of ``rngs``. If None (default), uses
             ``training_config["checkpoint_training"]``, which is False if absent.
+
             A training that stopped early or has reached ``nsteps`` of this call
             is finished and is not trained again: its weights are loaded and its
             history returned. A larger ``nsteps`` extends a training that did not
@@ -1814,10 +1847,11 @@ class AbstractPipeline(abc.ABC):
         Warns
         -----
         UserWarning
-            With ``checkpoint_training``, if the validation batch is not the one
-            of the checkpoint; if the position of the training iterator cannot
-            be stored or set; if weight updates remain and the number of them or
-            one of the settings in
+            With ``checkpoint_training``, if weight updates remain and a training
+            checkpoint that could not be read was moved aside; if the validation
+            batch is not the one of the checkpoint; if the position of the
+            training iterator cannot be stored or set; if weight updates remain
+            and the number of them or one of the settings in
             :data:`gensbi.recipes.training_checkpoint.COMPARED_KEYS` differs
             from the checkpoint; or if the final checkpoint of a finished
             training is missing and a higher ``experiment_id`` keeps it from
@@ -1856,6 +1890,11 @@ class AbstractPipeline(abc.ABC):
             # before the training, not after it, and before anything is changed
             self._check_final_checkpoint_is_free()
 
+        if loaded is not None:
+            # min_val, if it is not stored, must be measured in the same mode as
+            # the validations of the loop; an earlier call leaves eval mode
+            self.model.train()
+            self.ema_model.train()
         if state.min_val is None:
             # Same mesh context as the loop below, so val_step compiles once.
             with mesh_context(self.mesh):
@@ -1935,6 +1974,8 @@ class AbstractPipeline(abc.ABC):
         if checkpoint_training and start < end:
             if loaded is not None:
                 self._warn_changed_config(loaded.progress, state.target)
+                # before the manager is opened, so that it does not list them
+                self._move_damaged_aside(loaded.damaged, state.step)
             training_manager = open_training_manager(
                 self.training_config["checkpoint_dir"]
             )
@@ -1949,12 +1990,6 @@ class AbstractPipeline(abc.ABC):
         l_val = state.min_val  # initialize l_val
 
         try:
-            if training_manager is not None and loaded is not None:
-                for step in loaded.damaged:
-                    # orbax skips every save up to the newest step in the folder
-                    training_manager.delete(step)
-                    tqdm.write(f"deleted the damaged training checkpoint @ step {step}")
-
             # The loop runs under the mesh (jax.set_mesh) so sharding
             # constraints inside jitted steps resolve; a no-op without one.
             with mesh_context(self.mesh):

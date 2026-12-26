@@ -16,6 +16,7 @@ import pytest
 from flax import nnx
 
 from gensbi.recipes.training_checkpoint import (
+    DAMAGED_DIR,
     TRAINING_DIR,
     TrainState,
     batch_fingerprint,
@@ -23,6 +24,7 @@ from gensbi.recipes.training_checkpoint import (
     encode_loader_state,
     fingerprints_match,
     latest_training_step,
+    move_training_steps_aside,
     open_training_manager,
     read_training_checkpoint,
     write_training_checkpoint,
@@ -199,6 +201,19 @@ def test_damaged_newest_falls_back(tmp_path):
     # reading removes neither the damaged step nor what a killed job left
     assert (tmp_path / TRAINING_DIR / "4").exists() and leftover.exists()
     assert len(messages) == 1 and "4" in messages[0]
+
+
+def test_moving_a_step_aside_overwrites_nothing(tmp_path):
+    _write(tmp_path, 2, 4)
+    aside = tmp_path / DAMAGED_DIR
+    (aside / "4").mkdir(parents=True)  # a rename would replace an empty folder
+    (aside / "4-1").mkdir()
+    (aside / "4-1" / "kept").touch()
+    moved = move_training_steps_aside(tmp_path, [4])
+    assert moved == [str(aside / "4-2")]
+    assert (aside / "4-2" / "optimizer").is_dir()
+    assert list((aside / "4").iterdir()) == [] and (aside / "4-1" / "kept").exists()
+    assert _steps_on_disk(tmp_path) == [2] and latest_training_step(tmp_path) == 2
 
 
 def test_nothing_readable_raises_and_deletes_nothing(tmp_path):

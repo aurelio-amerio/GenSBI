@@ -24,6 +24,7 @@ import orbax.checkpoint as ocp
 from flax import nnx
 
 TRAINING_DIR = "training"
+DAMAGED_DIR = "training_damaged"
 PROGRESS_VERSION = 1
 
 #: Training-config values whose change between two jobs is worth a warning.
@@ -329,6 +330,43 @@ def read_training_checkpoint(
         "wrote them. To keep the trained weights, load them with "
         "restore_intermediate() and train in another checkpoint_dir."
     ) from error
+
+
+def move_training_steps_aside(checkpoint_dir, steps) -> list:
+    """
+    Move training checkpoints that could not be read out of the way.
+
+    Orbax skips every save up to the newest step in the folder, so they cannot
+    stay there. They are not deleted, as an error in reading may be temporary.
+    Call this before :func:`open_training_manager`, which lists the steps once.
+
+    Parameters
+    ----------
+    checkpoint_dir : str or os.PathLike
+        Checkpoint directory of the training.
+    steps : iterable of int
+        The steps to move.
+
+    Returns
+    -------
+    list of str
+        The new folders, ``<checkpoint_dir>/training_damaged/<step>``, with
+        ``-1``, ``-2``, ... added if that name is taken.
+    """
+    folder = _training_dir(checkpoint_dir)
+    aside = os.path.join(os.path.dirname(folder), DAMAGED_DIR)
+    moved = []
+    for step in steps:
+        os.makedirs(aside, exist_ok=True)
+        target = os.path.join(aside, str(step))
+        copies = 0
+        # checked, because a rename silently replaces an empty folder
+        while os.path.lexists(target):
+            copies += 1
+            target = os.path.join(aside, f"{step}-{copies}")
+        os.rename(os.path.join(folder, str(step)), target)
+        moved.append(target)
+    return moved
 
 
 def batch_fingerprint(batch) -> list:

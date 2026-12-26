@@ -11,6 +11,7 @@ import grain
 import jax
 import numpy as np
 import optax
+import orbax.checkpoint as ocp
 import pytest
 from flax import nnx
 
@@ -635,17 +636,20 @@ def test_no_changed_config_warning_when_nothing_is_trained(tmp_path):
 def test_run_that_stopped_early_stays_finished(tmp_path, capsys, nsteps):
     # the patience ends at update 12, also when that is the last one
     config = dict(val_every=1, early_stopping=True, val_error_ratio=0.0)
-    losses = _train(_resumable(tmp_path, nsteps=nsteps, **config))
+    a = _resumable(tmp_path, nsteps=nsteps, **config)
+    losses = _train(a)
     capsys.readouterr()
 
     p = _resumable(tmp_path, nsteps=30, **config)
+    validated, _ = _scripted_validation(p, [0.1])
     with warnings.catch_warnings(record=True) as record:
         warnings.simplefilter("always")
         assert _train(p) == losses
     assert _gensbi_warnings(record) == []
     out = capsys.readouterr().out
     assert "stopped early" in out and "larger nsteps does not continue it" in out
-    assert p.train_state.step == 12 and p.train_state.finished
+    assert p.train_state.step == 12 and p.train_state.finished and validated == []
+    _assert_trees_equal(_trees(p), _trees(a))  # the best weights, not the last
     assert _steps(tmp_path / "ckpt" / "training") == [12]
 
 
@@ -781,21 +785,6 @@ def test_best_weights_are_stored_only_with_early_stopping(tmp_path, early_stoppi
         assert item.exists() is early_stopping
 
 
-def test_a_run_that_stopped_early_stays_finished(tmp_path):
-    _, recorded, recorded_ema = _stop_at_4(tmp_path)
-    c = _resumable(tmp_path, **_EARLY_STOPPING)
-    _scripted_validation(c, _LOSSES[4:])
-    losses = _train(c)
-
-    d = _resumable(tmp_path, **{**_EARLY_STOPPING, "nsteps": 80})
-    validated, _ = _scripted_validation(d, [0.1])
-    assert _train(d) == losses
-    assert d.train_state.step == 13 and d.train_state.finished and validated == []
-    _assert_trees_equal(_params(d.model), recorded[1])
-    _assert_trees_equal(_params(d.ema_model), recorded_ema[1])
-    assert _steps(tmp_path / "ckpt" / "training") == [4, 13]
-
-
 def test_early_stopping_switched_on_starts_from_the_weights_at_the_resume(tmp_path):
     b, _, _ = _stop_at_4(tmp_path, early_stopping=False)
     assert b.train_state.counter == 2
@@ -836,11 +825,32 @@ def test_early_stopping_switched_off_ignores_the_best_weights(tmp_path):
     assert not (folder / "12" / "best_model").exists()
 
 
-def test_damaged_newest_checkpoint_in_a_run(tmp_path, capsys):
+def test_early_stopping_switched_on_validates_in_a_single_mode(tmp_path):
+    p = _resumable(tmp_path, val_every=1)
+    _train(p, stop_at=4)
+    p.training_config["early_stopping"] = True
+    deterministic = []
+
+    def get_val_step_fn(loss_fn):
+        def val_step(model, batch, key):
+            deterministic.append(model.drop.deterministic)
+            return jax.numpy.asarray(1.0)
+
+        return val_step
+
+    p.get_val_step_fn = get_val_step_fn
+    with pytest.warns(UserWarning, match="early_stopping: False -> True"):
+        _train(p, stop_at=7)
+    # min_val on the loaded weights, then the validations it is compared with
+    assert deterministic == [False] * 4
+
+
+def test_damaged_newest_checkpoint_in_a_run(tmp_path):
     a = _resumable(tmp_path / "a", checkpoint_every=4)
     la = _train(a)
     _train(_resumable(tmp_path / "b", checkpoint_every=4), stop_at=8)
     folder = tmp_path / "b" / "ckpt" / "training"
+    aside = tmp_path / "b" / "ckpt" / "training_damaged"
     assert _steps(folder) == [4, 8]
     shutil.rmtree(folder / "8" / "optimizer")
 
@@ -848,20 +858,31 @@ def test_damaged_newest_checkpoint_in_a_run(tmp_path, capsys):
     c = _resumable(tmp_path / "b", checkpoint_every=4)
     _train(c, stop_at=4)
     assert c.train_state.step == 4 and _steps(folder) == [4, 8]
-    assert "deleted" not in capsys.readouterr().out
+    assert not aside.exists()
 
     c = _resumable(tmp_path / "b", checkpoint_every=4)
-    lc = _train(c)
-    out = capsys.readouterr().out
-    assert out.count("deleted the damaged training checkpoint") == 1
+    with pytest.warns(UserWarning, match="could not be read") as record:
+        lc = c.train(nnx.Rngs(0))
+    messages = _gensbi_warnings(record)
+    assert len(messages) == 1
+    assert str(aside / "8") in messages[0] and "continues from step 4" in messages[0]
     _assert_trees_equal(_trees(c), _trees(a))
     assert lc == la
     assert _steps(folder) == [8, 12]
     assert (folder / "8" / "optimizer").is_dir()  # written again
+    assert (aside / "8" / "model").is_dir()
+
+    # what was moved aside is in nobody's way
+    assert latest_training_step(tmp_path / "b" / "ckpt") == 12
+    again = _resumable(tmp_path / "b", checkpoint_every=4)
+    assert _train(again) == la
+    restored = _pipeline(tmp_path / "b")
+    restored.restore_model()
+    _assert_trees_equal(_weights(restored.model), _weights(a.model))
 
 
 @pytest.mark.parametrize("damage", ["progress", "all"])
-def test_incomplete_checkpoint_folder_is_deleted(tmp_path, damage):
+def test_incomplete_checkpoint_folder_is_moved_aside(tmp_path, damage):
     _train(_resumable(tmp_path, checkpoint_every=4), stop_at=8)
     folder = tmp_path / "ckpt" / "training"
     if damage == "all":
@@ -870,5 +891,39 @@ def test_incomplete_checkpoint_folder_is_deleted(tmp_path, damage):
     else:
         shutil.rmtree(folder / "8" / damage)
     c = _resumable(tmp_path)
-    _train(c, stop_at=6)  # below the damaged step
+    with pytest.warns(UserWarning, match="could not be read"):
+        _train(c, stop_at=6)  # below the damaged step
     assert c.train_state.step == 6 and _steps(folder) == [4, 6]
+    assert _steps(tmp_path / "ckpt" / "training_damaged") == [8]
+
+
+def test_a_single_read_error_loses_no_checkpoint(tmp_path, monkeypatch, capsys):
+    a = _resumable(tmp_path / "a", checkpoint_every=4)
+    la = _train(a)
+    _train(_resumable(tmp_path / "b", checkpoint_every=4), stop_at=8)
+    folder = tmp_path / "b" / "ckpt" / "training"
+    restore = ocp.CheckpointManager.restore
+    failed = []
+
+    def fail_once(self, step, *args, **kwargs):
+        if step == 8 and not failed:
+            failed.append(step)
+            raise OSError(5, "Input/output error")
+        return restore(self, step, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ocp.CheckpointManager, "restore", fail_once)
+        with pytest.warns(UserWarning, match="could not be read"):
+            _train(_resumable(tmp_path / "b", checkpoint_every=4), stop_at=10)
+    assert failed == [8] and _steps(folder) == [8, 10]
+
+    # as the warning says: remove the newer ones and move it back
+    shutil.rmtree(folder / "8")
+    shutil.rmtree(folder / "10")
+    (tmp_path / "b" / "ckpt" / "training_damaged" / "8").rename(folder / "8")
+    capsys.readouterr()
+    c = _resumable(tmp_path / "b", checkpoint_every=4)
+    lc = _train(c)
+    assert "loaded the training checkpoint @ step 8" in capsys.readouterr().out
+    _assert_trees_equal(_trees(c), _trees(a))
+    assert lc == la
