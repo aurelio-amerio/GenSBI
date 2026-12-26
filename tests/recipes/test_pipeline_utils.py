@@ -190,6 +190,13 @@ def test_parse_training_config_reads_the_checkpoint_keys(tmp_path):
     assert tc["checkpoint_training"] is False
 
 
+def test_parse_training_config_refuses_extend_from(tmp_path):
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text("training:\n  experiment_id: 2\n  extend_from: 1\n")
+    with pytest.raises(ValueError, match=r"train\(\.\.\., extend_from=1\)"):
+        parse_training_config(str(cfg))
+
+
 def test_resolve_embedding_ids_patch_size():
     # 2D strategy uses size -> 16/8 * 16/8 = 4 tokens
     ids, dim_ = _resolve_embedding_ids((16, 16), "rope2d", semantic_id=0, size=8)

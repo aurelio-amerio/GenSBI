@@ -423,6 +423,12 @@ def parse_training_config(config_path: str):
     -------
     training_config : dict
         Parsed training configuration dictionary.
+
+    Raises
+    ------
+    ValueError
+        If the ``training`` section has ``extend_from``, which is an argument of
+        ``train`` and would have no effect here.
     """
     import yaml
 
@@ -432,6 +438,11 @@ def parse_training_config(config_path: str):
     # Training parameters
     train_params = config.get("training", {})
     multistep = train_params.get("multistep", 1)
+    if "extend_from" in train_params:
+        raise ValueError(
+            f"{config_path}: extend_from is not a config key. Give it to the "
+            f"training instead: train(..., extend_from={train_params['extend_from']})"
+        )
 
     training_config = {
         "nsteps": train_params.get("nsteps", 30000),

@@ -82,6 +82,8 @@ class TrainState:
         State of the EMA model at its best validation.
     stopped_early : bool, optional
         Whether early stopping ended the training.
+    extended_from : int, optional
+        The ``experiment_id`` whose training this one was extended from.
     """
 
     optimizer: Optional[nnx.Optimizer]
@@ -98,6 +100,7 @@ class TrainState:
     best_state: Optional[nnx.State] = None
     best_state_ema: Optional[nnx.State] = None
     stopped_early: bool = False
+    extended_from: Optional[int] = None
 
     @property
     def finished(self) -> bool:
