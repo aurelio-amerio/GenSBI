@@ -209,14 +209,17 @@ def _make_small_vae_pipeline(tmp_path, **config_overrides):
     return VAE1DPipeline(dataset, dataset, params, training_config)
 
 
+def _copy_params(model):
+    return jax.tree.map(np.array, nnx.to_pure_dict(nnx.state(model, nnx.Param)))
+
+
 @pytest.mark.experimental
-def test_vae_early_stopping_restores_the_best_weights(tmp_path):
+@pytest.mark.parametrize("nsteps", [30, 12])  # 12: the 11th bad step is the last one
+def test_vae_early_stopping_restores_the_best_weights(tmp_path, nsteps):
     pipeline = _make_small_vae_pipeline(
         tmp_path, val_every=1, max_lr=1e-3, warmup_steps=1, ema_decay=0.9
     )
-
-    def copy_params(model):
-        return jax.tree.map(np.array, nnx.to_pure_dict(nnx.state(model, nnx.Param)))
+    models = (pipeline.model, pipeline.ema_model)
 
     recorded = []  # (model, ema_model) parameters at each validation call
 
@@ -225,19 +228,43 @@ def test_vae_early_stopping_restores_the_best_weights(tmp_path):
         # training loss by more than 10%, so all of these do. Call 0 is the
         # pre-training loss, call 1 is the only improvement on it.
         loss = 1e8 if len(recorded) == 1 else 1e9
-        recorded.append((copy_params(model), copy_params(pipeline.ema_model)))
+        recorded.append((_copy_params(model), _copy_params(pipeline.ema_model)))
         return jnp.asarray(loss)
 
     pipeline.get_val_step_fn = lambda: val_step
-    pipeline.train(nnx.Rngs(0), nsteps=30, save_model=False)
+    pipeline.train(nnx.Rngs(0), nsteps=nsteps, save_model=False)
 
     assert len(recorded) == 12  # stopped early
-    for model, best, last in zip(
-        (pipeline.model, pipeline.ema_model), recorded[1], recorded[-1]
-    ):
-        final = copy_params(model)
+    assert pipeline.model is models[0] and pipeline.ema_model is models[1]
+    for model, best, last in zip(models, recorded[1], recorded[-1]):
+        final = _copy_params(model)
         jax.tree.map(np.testing.assert_array_equal, final, best)
         assert not all(jax.tree.leaves(jax.tree.map(np.array_equal, final, last)))
+
+
+@pytest.mark.experimental
+def test_vae_no_snapshots_without_early_stopping(tmp_path, monkeypatch):
+    taken = []
+    monkeypatch.setattr(
+        "gensbi.experimental.recipes.vae_pipeline._snapshot_state", taken.append
+    )
+    pipeline = _make_small_vae_pipeline(tmp_path, val_every=1, early_stopping=False)
+    losses = iter([3.0, 2.0, 1.0])  # validation improves
+    pipeline.get_val_step_fn = lambda: lambda *args: jnp.asarray(next(losses))
+    pipeline.train(nnx.Rngs(0), nsteps=3, save_model=False)
+    assert taken == []
+
+
+@pytest.mark.experimental
+def test_vae_ema_sees_every_weight_update(tmp_path):
+    # without decay the EMA is a copy of the weights it was last updated from
+    pipeline = _make_small_vae_pipeline(tmp_path, multistep=2, ema_decay=0.0)
+    pipeline.train(nnx.Rngs(0), nsteps=3, save_model=False)
+    jax.tree.map(
+        np.testing.assert_array_equal,
+        _copy_params(pipeline.ema_model),
+        _copy_params(pipeline.model),
+    )
 
 
 @pytest.mark.experimental

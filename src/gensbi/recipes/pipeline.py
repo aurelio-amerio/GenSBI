@@ -1063,9 +1063,9 @@ class AbstractPipeline(abc.ABC):
         best_state_ema : nnx.State
             Best EMA model state recorded during training.
         """
-        graphdef = nnx.graphdef(self.model)
-        self.model = nnx.merge(graphdef, best_state)
-        self.ema_model = nnx.merge(graphdef, best_state_ema)
+        # In place, so that the model the caller passed in gets them as well.
+        nnx.update(self.model, best_state)
+        nnx.update(self.ema_model, best_state_ema)
 
     def _run_validation(self, val_step, batch_val, rng_val, min_val,
                         best_state, best_state_ema, counter, val_error_ratio,
@@ -1082,9 +1082,10 @@ class AbstractPipeline(abc.ABC):
             Fixed validation RNG key.
         min_val : float
             Best validation loss seen so far.
-        best_state : nnx.State
-            Current best model state.
-        best_state_ema : nnx.State
+        best_state : nnx.State or None
+            Current best model state. Only recorded if
+            ``training_config["early_stopping"]`` is on, as is ``best_state_ema``.
+        best_state_ema : nnx.State or None
             Current best EMA model state.
         counter : int
             Early-stopping patience counter.
@@ -1105,9 +1106,9 @@ class AbstractPipeline(abc.ABC):
             Ratio of current validation loss to best.
         min_val : float
             Updated best validation loss.
-        best_state : nnx.State
+        best_state : nnx.State or None
             Updated best model state.
-        best_state_ema : nnx.State
+        best_state_ema : nnx.State or None
             Updated best EMA model state.
         counter : int
             Updated early-stopping counter.
@@ -1126,8 +1127,9 @@ class AbstractPipeline(abc.ABC):
 
         if l_val < min_val:
             min_val = l_val
-            best_state = _snapshot_state(self.model)
-            best_state_ema = _snapshot_state(self.ema_model)
+            if self.training_config["early_stopping"]:
+                best_state = _snapshot_state(self.model)
+                best_state_ema = _snapshot_state(self.ema_model)
 
         return l_val, ratio, min_val, best_state, best_state_ema, counter
 
@@ -1177,8 +1179,13 @@ class AbstractPipeline(abc.ABC):
             self._shard(optimizer)
             self._shard(ema_optimizer)
 
-        best_state = _snapshot_state(self.model)
-        best_state_ema = _snapshot_state(self.ema_model)
+        # The best weights so far. Only early stopping uses them, and they keep a
+        # second copy of the parameters in memory.
+        early_stopping = self.training_config["early_stopping"]
+        best_state = best_state_ema = None
+        if early_stopping:
+            best_state = _snapshot_state(self.model)
+            best_state_ema = _snapshot_state(self.ema_model)
 
         loss_fn = self.get_loss_fn()
 
@@ -1203,7 +1210,6 @@ class AbstractPipeline(abc.ABC):
 
         if nsteps is None:
             nsteps = self.training_config["nsteps"]
-        early_stopping = self.training_config["early_stopping"]
         val_every = self.training_config["val_every"]
 
         experiment_id = self.training_config["experiment_id"]
@@ -1281,11 +1287,6 @@ class AbstractPipeline(abc.ABC):
                     u = j // multistep  # weight update this iteration belongs to
                     end_of_group = (j + 1) % multistep == 0  # the update is applied now
 
-                    if counter > cmax and early_stopping:
-                        print("Early stopping")
-                        self._restore_best_state(best_state, best_state_ema)
-                        break
-
                     batch = self._prepare_batch(next(self.train_dataset_iter), "train")
 
                     loss = train_step(self.model, optimizer, batch, rngs.train_step())
@@ -1322,6 +1323,11 @@ class AbstractPipeline(abc.ABC):
                             counter=counter,
                             val_loss=f"{l_val:.4f}",
                         )
+
+                    if counter > cmax and early_stopping:
+                        print("Early stopping")
+                        self._restore_best_state(best_state, best_state_ema)
+                        break
         finally:
             # Runs on normal completion, early-stopping break, and any
             # exception raised out of the loop, so a long-lived manager is

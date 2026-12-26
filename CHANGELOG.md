@@ -27,14 +27,12 @@ still bite code written against the first tutorials are collected in
     `parse_training_config` (also the VAE one) no longer multiplies `nsteps`
     and `val_every` by `multistep`, so `training_config` holds the values as
     written.
-  - The experimental VAE pipeline evaluates its KL schedule
-    (`_get_kl_schedule`) at the weight-update index.
 
 ### Changed
 
 - TARP (`run_tarp`): the bounds used for rescaling and for the default
-  reference points now cover the truths and the posterior samples together, so
-  numbers shift slightly.
+  reference points now cover the truths and the finite posterior samples
+  together, so numbers shift slightly.
 - TARP: a parameter whose truth is constant over the test set is left out of
   the distance, with a `UserWarning`. `run_tarp` raises a `ValueError` if every
   parameter is constant, which includes a test set of a single case.
@@ -42,6 +40,11 @@ still bite code written against the first tutorials are collected in
   typical posterior width. The result is not changed.
 - `get_tarp_references` takes an optional `posterior_samples`; if given, the
   box the references are drawn from covers them too.
+- Early stopping puts the best weights back into the model that was passed to
+  the pipeline, instead of building a new model object. While it is on, it
+  keeps one extra copy of the model and EMA weights in memory.
+- `save_safetensors` and `export_safetensors` create the parent folder of the
+  file if it is missing.
 
 ### Fixed
 
@@ -52,8 +55,11 @@ still bite code written against the first tutorials are collected in
   group, so it lagged by one weight update and never saw the last one.
 - Early stopping restored the latest weights instead of those with the best
   validation loss.
+- Early stopping had no effect if its condition was met at the last validation
+  of a run: the last weights were kept.
 - Building a pipeline no longer creates `checkpoint_dir` ([#58]). It is created
-  when something is first saved.
+  when something is first saved, or when training starts if `save_every` is
+  set.
 - TARP could be decided by a parameter that never varies in the test set
   ([#60]).
 

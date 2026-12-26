@@ -595,8 +595,13 @@ class AbstractVAEPipeline:
         optimizer = self._get_optimizer()
         ema_optimizer = self._get_ema_optimizer()
 
-        best_state = _snapshot_state(self.model)
-        best_state_ema = _snapshot_state(self.ema_model)
+        # The best weights so far. Only early stopping uses them, and they keep a
+        # second copy of the parameters in memory.
+        early_stopping = self.training_config["early_stopping"]
+        best_state = best_state_ema = None
+        if early_stopping:
+            best_state = _snapshot_state(self.model)
+            best_state_ema = _snapshot_state(self.ema_model)
 
         train_step = self.get_train_step_fn()
         val_step = self.get_val_step_fn()
@@ -613,7 +618,6 @@ class AbstractVAEPipeline:
 
         if nsteps is None:
             nsteps = self.training_config["nsteps"]
-        early_stopping = self.training_config["early_stopping"]
         val_every = self.training_config["val_every"]
 
         kl_schedule = self._get_kl_schedule(nsteps)
@@ -627,14 +631,6 @@ class AbstractVAEPipeline:
         for j in pbar:
             u = j // multistep  # weight update this iteration belongs to
             end_of_group = (j + 1) % multistep == 0  # the update is applied now
-
-            if counter > cmax and early_stopping:
-                print("Early stopping")
-                graphdef = nnx.graphdef(self.model)
-                self.model = nnx.merge(graphdef, best_state)
-                self.ema_model = nnx.merge(graphdef, best_state_ema)
-
-                break
 
             kl_weight = kl_schedule(u)
 
@@ -679,11 +675,19 @@ class AbstractVAEPipeline:
 
                 if l_val < min_val:
                     min_val = l_val
-                    best_state = _snapshot_state(self.model)
-                    best_state_ema = _snapshot_state(self.ema_model)
+                    if early_stopping:
+                        best_state = _snapshot_state(self.model)
+                        best_state_ema = _snapshot_state(self.ema_model)
 
                 l_val = 0
                 l_train = 0
+
+            if counter > cmax and early_stopping:
+                print("Early stopping")
+                # In place, so that the caller's references get them as well.
+                nnx.update(self.model, best_state)
+                nnx.update(self.ema_model, best_state_ema)
+                break
 
         self.model.eval(update_KL=False)
 

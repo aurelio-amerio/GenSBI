@@ -102,12 +102,13 @@ def _trees_equal(a, b):
     return all(jax.tree.leaves(jax.tree.map(np.array_equal, a, b)))
 
 
-def _make_early_stopping_pipeline(tmp_path, early_stopping=True):
+def _make_early_stopping_pipeline(tmp_path, early_stopping=True, multistep=1):
     """Pipeline validating at every step, with weights that move visibly per step."""
     return _make_pipeline(
         tmp_path,
         val_every=1,
         early_stopping=early_stopping,
+        multistep=multistep,
         max_lr=1e-2,
         warmup_steps=1,
         ema_decay=0.9,
@@ -174,6 +175,38 @@ def test_early_stopping_restores_the_best_weights(tmp_path):
     _assert_trees_equal(final_ema, recorded_ema[1])
     assert not _trees_equal(final_ema, recorded_ema[-1])
     assert not _trees_equal(final_ema, final)
+
+
+@pytest.mark.parametrize("multistep", [1, 2])
+def test_early_stopping_covers_the_last_validation_of_a_run(tmp_path, multistep):
+    # 13 weight updates validate 12 times: the 11th bad one is the last
+    pipeline = _make_early_stopping_pipeline(tmp_path, multistep=multistep)
+    recorded, recorded_ema = _scripted_validation(pipeline, [1.0, 0.5] + [5.0] * 20)
+    pipeline.train(nnx.Rngs(0), nsteps=13, save_model=False)
+
+    assert len(recorded) == 13
+    _assert_trees_equal(_params(pipeline.model), recorded[1])
+    _assert_trees_equal(_params(pipeline.ema_model), recorded_ema[1])
+
+
+def test_early_stopping_restores_the_callers_model_in_place(tmp_path):
+    pipeline = _make_early_stopping_pipeline(tmp_path)
+    model, ema_model = pipeline.model, pipeline.ema_model
+    recorded, recorded_ema = _scripted_validation(pipeline, [1.0, 0.5] + [5.0] * 20)
+    pipeline.train(nnx.Rngs(0), nsteps=40, save_model=False)
+
+    assert pipeline.model is model and pipeline.ema_model is ema_model
+    _assert_trees_equal(_params(model), recorded[1])
+    _assert_trees_equal(_params(ema_model), recorded_ema[1])
+
+
+def test_no_snapshots_without_early_stopping(tmp_path, monkeypatch):
+    taken = []
+    monkeypatch.setattr("gensbi.recipes.pipeline._snapshot_state", taken.append)
+    pipeline = _make_early_stopping_pipeline(tmp_path, early_stopping=False)
+    _scripted_validation(pipeline, [1.0, 0.5, 0.25])  # validation improves
+    pipeline.train(nnx.Rngs(0), nsteps=4, save_model=False)
+    assert taken == []
 
 
 def test_early_stopping_without_improvement_restores_the_initial_weights(tmp_path):

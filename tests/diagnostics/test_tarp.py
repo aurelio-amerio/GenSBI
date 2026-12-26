@@ -12,6 +12,7 @@ import pytest
 
 from gensbi.diagnostics.tarp import (
     TARPResult,
+    _get_tarp_bounds,
     check_tarp,
     get_tarp_references,
     plot_tarp,
@@ -358,3 +359,97 @@ def test_tarp_references_come_from_the_joint_box():
     new = np.asarray(get_tarp_references(key, thetas, samples))
     assert old.min() >= 0 and old.max() <= 1
     assert new.min() >= -5 and new.max() <= 5 and (new.min() < 0 or new.max() > 1)
+
+
+def _run_tarp_without_warnings(*args, **kwargs):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        return run_tarp(*args, **kwargs)
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize("scale", [1.0, 0.7])
+def test_tarp_loses_only_the_non_finite_draw(bad, scale):
+    thetas, samples = _conjugate_gaussian_toy(scale=scale)
+    clean = _run_tarp_without_warnings(thetas, samples)
+    samples_bad = samples.copy()
+    samples_bad[0, 0, 0] = bad
+    result = _run_tarp_without_warnings(thetas, samples_bad)
+
+    # the box may move a little, which moves a value by a few draws of 200
+    np.testing.assert_allclose(
+        result.coverage_values, clean.coverage_values, atol=0.02
+    )
+    _, ks_pval = check_tarp(result)
+    assert ks_pval > 1e-2 if scale == 1.0 else ks_pval < 1e-3
+
+
+def test_tarp_bootstrap_loses_only_the_non_finite_draw():
+    thetas, samples = _conjugate_gaussian_toy(scale=1.0)
+    samples_bad = samples.copy()
+    samples_bad[0, 0, 0] = np.nan
+    clean, result = (
+        _run_tarp_without_warnings(thetas, s, bootstrap=True, num_bootstrap=4)
+        for s in (samples, samples_bad)
+    )
+    np.testing.assert_allclose(result.ecp, clean.ecp, atol=0.02)
+
+
+@pytest.mark.parametrize("z_score_theta", [True, False])
+def test_tarp_ignores_a_nan_draw_in_a_constant_parameter(z_score_theta):
+    rng = np.random.default_rng(1)
+    thetas, samples = _with_constant(*_conjugate_gaussian_toy(1.0), 0.1, rng)
+    samples_bad = samples.copy()
+    samples_bad[0, 0, 2] = np.nan
+    with pytest.warns(UserWarning, match="constant"):
+        clean, result = (
+            run_tarp(thetas, s, z_score_theta=z_score_theta)
+            for s in (samples, samples_bad)
+        )
+    np.testing.assert_array_equal(result.coverage_values, clean.coverage_values)
+
+
+def test_tarp_single_case_error_says_so():
+    thetas, samples = _conjugate_gaussian_toy(scale=1.0, num_sims=1)
+    with pytest.raises(ValueError, match="constant.*single case"):
+        run_tarp(thetas, samples)
+
+
+def _wide_posterior():
+    """Samples of parameter 1 reach far beyond the truths, so the two boxes differ."""
+    thetas, samples = _conjugate_gaussian_toy(scale=1.0)
+    samples[..., 1] *= 4
+    return thetas, samples
+
+
+def test_run_tarp_rescales_with_the_joint_box():
+    thetas, samples = _wide_posterior()
+    refs = np.random.default_rng(1).normal(size=thetas.shape).astype(np.float32)
+
+    def with_box(lo, hi):
+        """Coverage values after rescaling by hand."""
+        scaled = [(np.asarray(a) - lo) / (hi - lo) for a in (thetas, samples, refs)]
+        return run_tarp(
+            scaled[0], scaled[1], references=scaled[2], z_score_theta=False
+        ).coverage_values
+
+    got = run_tarp(thetas, samples, references=refs).coverage_values
+    joint = with_box(*map(np.asarray, _get_tarp_bounds(thetas, samples)))
+    truths_only = with_box(thetas.min(0), thetas.max(0))
+    # rounding can flip a draw that ties with the truth
+    np.testing.assert_allclose(got, joint, atol=0.0051)
+    assert np.abs(np.asarray(got - truths_only)).max() > 0.05
+
+
+def test_run_tarp_default_references_cover_the_joint_box():
+    thetas, samples = _wide_posterior()
+    key = jax.random.PRNGKey(1)  # the default seed
+
+    def with_references(refs):
+        return run_tarp(thetas, samples, references=refs).coverage_values
+
+    got = run_tarp(thetas, samples).coverage_values
+    joint = with_references(get_tarp_references(key, thetas, samples))
+    truths_only = with_references(get_tarp_references(key, thetas))
+    np.testing.assert_array_equal(got, joint)
+    assert np.abs(np.asarray(got - truths_only)).max() > 0.05

@@ -114,7 +114,7 @@ If later you decide to store more features per frequency bin (e.g., real/imag pa
 
 1. **Increase batch size**: Flow matching and diffusion models benefit from large batch sizes (ideally 1024+) to cover the time interval well. If your GPU memory is limited, use gradient accumulation (`multistep`) to achieve a large effective batch size (e.g., physical batch of 128 × multistep of 8 = 1024 effective batch size).
 
-2. **Check learning rate**: Default is `1e-3`. Try reducing to `1e-4` or increasing to `5e-4`.
+2. **Check learning rate**: The default `max_lr` is `1e-4`, or `1e-3` in a YAML config that does not set it. Try values between `1e-4` and `5e-4`.
 
 3. **Verify data**: Ensure your simulator is producing valid, varied samples.
 

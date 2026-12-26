@@ -56,7 +56,7 @@ For advanced use cases, you can use the unified pipelines (`ConditionalPipeline`
 - **State Management**: Uses **Flax NNX** for managing model parameters and optimizer states.
 - **Steps vs. Epochs**: Training runs for a fixed number of weight updates (`nsteps`), not epochs. This is common in generative modeling where datasets (like simulation outputs) might be effectively infinite.
 - **EMA (Exponential Moving Average)**: The pipeline maintains a shadow copy of the model weights using EMA. This version is smoother and often yields better generation results. It is saved in a separate `checkpoints/ema` folder.
-- **Early Stopping**: Validation runs every `val_every` weight updates. If the validation loss is above `val_error_ratio` times the best validation loss at 11 validations in a row, training stops early and the weights (model and EMA) with the best validation loss are restored.
+- **Early Stopping**: Validation runs every `val_every` weight updates. If the validation loss is above `val_error_ratio` times the best validation loss at 11 validations in a row, training stops early and the weights (model and EMA) with the best validation loss are restored. This also applies if the 11th one is the last validation of the run. The model you passed to the pipeline is updated in place. While early stopping is on, one extra copy of the model and EMA weights is kept in memory.
 - **Checkpointing**: Models are automatically saved to the `checkpoints` directory. Both the latest training state and the EMA state are preserved. To share a trained model as a single file, see [Sampling from a Weights File](/basics/inference).
 
 ## Data Preprocessing
@@ -208,7 +208,9 @@ These are the standard hyperparameters available in `AbstractPipeline`:
 | `save_every`     | unset (off)     | How often to save an intermediate checkpoint under `checkpoint_dir/wip`. |
 | `early_stopping` | `True`          | Whether to enable early stopping.                            |
 | `val_error_ratio` | `1.3`          | Threshold ratio of validation loss to best validation loss for incrementing the early-stopping counter. |
-| `checkpoint_dir` | `./checkpoints` | Directory to save model states. Created when something is first saved. |
+| `checkpoint_dir` | `./checkpoints` | Directory to save model states. Created when something is first saved, or when training starts if `save_every` is set. |
+
+These are the defaults of the `training_config` dictionary. A YAML config that leaves out a key gets the same value, except for `nsteps` (`30,000`), `max_lr` (`1e-3`), `min_lr` (`0` instead of `1e-6`) and `decay_transition` (`0.85`).
 
 The step counts have these units, the same in a `training_config` dictionary and in a YAML config:
 
@@ -394,8 +396,13 @@ def train(
         self._shard(optimizer)
         self._shard(ema_optimizer)
 
-    best_state = _snapshot_state(self.model)
-    best_state_ema = _snapshot_state(self.ema_model)
+    # The best weights so far. Only early stopping uses them, and they keep a
+    # second copy of the parameters in memory.
+    early_stopping = self.training_config["early_stopping"]
+    best_state = best_state_ema = None
+    if early_stopping:
+        best_state = _snapshot_state(self.model)
+        best_state_ema = _snapshot_state(self.ema_model)
 
     loss_fn = self.get_loss_fn()
 
@@ -420,7 +427,6 @@ def train(
 
     if nsteps is None:
         nsteps = self.training_config["nsteps"]
-    early_stopping = self.training_config["early_stopping"]
     val_every = self.training_config["val_every"]
 
     experiment_id = self.training_config["experiment_id"]
@@ -480,11 +486,6 @@ def train(
                 u = j // multistep  # weight update this iteration belongs to
                 end_of_group = (j + 1) % multistep == 0  # the update is applied now
 
-                if counter > cmax and early_stopping:
-                    print("Early stopping")
-                    self._restore_best_state(best_state, best_state_ema)
-                    break
-
                 batch = self._prepare_batch(next(self.train_dataset_iter), "train")
 
                 loss = train_step(self.model, optimizer, batch, rngs.train_step())
@@ -521,6 +522,11 @@ def train(
                         counter=counter,
                         val_loss=f"{l_val:.4f}",
                     )
+
+                if counter > cmax and early_stopping:
+                    print("Early stopping")
+                    self._restore_best_state(best_state, best_state_ema)
+                    break
     finally:
         # Runs on normal completion, early-stopping break, and any
         # exception raised out of the loop, so a long-lived manager is

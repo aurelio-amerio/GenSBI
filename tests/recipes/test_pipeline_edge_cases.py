@@ -400,7 +400,7 @@ def test_save_and_restore_model():
 
 
 def test_restore_best_state():
-    """_restore_best_state merges states back into model and ema (L581-583)."""
+    """_restore_best_state puts states back into model and ema."""
     home = os.path.expanduser("~")
     with tempfile.TemporaryDirectory(dir=home) as model_dir:
         training_config = UnconditionalPipeline.get_default_training_config()

@@ -15,6 +15,7 @@ PRNG keys have no portable array form.
 from __future__ import annotations
 
 import warnings
+from pathlib import Path
 from typing import Any, Mapping, Optional
 
 import numpy as np
@@ -70,7 +71,7 @@ def save_safetensors(
     model : nnx.Module
         Any flax nnx module.
     path : str | os.PathLike
-        Destination ``.safetensors`` file.
+        Destination ``.safetensors`` file. Missing parent folders are created.
     metadata : mapping, optional
         Extra provenance, stringified and merged over (overriding) the defaults
         ``format``/``version``/``framework``/``model_class``.
@@ -85,6 +86,7 @@ def save_safetensors(
     meta["model_class"] = type(model).__name__
     if metadata:
         meta.update({str(k): str(v) for k, v in metadata.items()})
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
     save_file(tensors, str(path), metadata=meta)
 
 

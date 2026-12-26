@@ -179,7 +179,8 @@ def run_tarp(
     ------
     ValueError
         If ``posterior_samples`` does not have the expected shape, or if every
-        parameter is constant over the test set.
+        parameter is constant over the test set, as in a test set with a single
+        case.
 
     Warns
     -----
@@ -218,7 +219,8 @@ def run_tarp(
     if constant.all():
         raise ValueError(
             "Every parameter is constant over the test set, so TARP has nothing "
-            "to test. Draw the truths from the prior."
+            "to test. This is always so for a test set with a single case. Use "
+            "several cases, with truths drawn from the prior."
         )
     if constant.any():
         warnings.warn(
@@ -227,9 +229,12 @@ def run_tarp(
             UserWarning,
             stacklevel=2,
         )
-    weights = jnp.asarray(~constant, dtype=jnp.float32)
+    keep = jnp.asarray(~constant)
 
-    posterior_width = np.median(np.std(np.asarray(posterior_samples), axis=0), axis=0)
+    finite = jnp.isfinite(posterior_samples)
+    posterior_width = np.asarray(
+        jnp.nanmedian(jnp.std(posterior_samples, axis=0, where=finite), axis=0)
+    )
     narrow = ~constant & (np.ptp(np.asarray(thetas), axis=0) < posterior_width)
     if narrow.any():
         warnings.warn(
@@ -258,7 +263,7 @@ def run_tarp(
         distance,
         num_bins,
         z_score_theta,
-        weights,
+        keep,
     )
 
     if not bootstrap:
@@ -290,7 +295,7 @@ def run_tarp(
         num_bins,
         z_score_theta,
         num_bootstrap,
-        weights,
+        keep,
     )
 
     ecp_mean = jnp.mean(ecp, axis=0)
@@ -316,7 +321,7 @@ def _run_tarp_single(
     distance: Callable,
     num_bins: int,
     z_score_theta: bool,
-    weights: Array,
+    keep: Array,
 ) -> Tuple[Array, Array, Array]:
     """Runs a single iteration of TARP."""
     if references is None:
@@ -329,7 +334,7 @@ def _run_tarp_single(
         distance,
         num_bins,
         z_score_theta,
-        weights,
+        keep,
     )
 
 
@@ -342,7 +347,7 @@ def _run_tarp_bootstrap(
     num_bins: int,
     z_score_theta: bool,
     num_bootstrap: int,
-    weights: Array,
+    keep: Array,
 ) -> Tuple[Array, Array]:
     """Bootstrap TARP: resample (theta, posterior) pairs with replacement.
 
@@ -373,7 +378,7 @@ def _run_tarp_bootstrap(
             distance,
             num_bins,
             z_score_theta,
-            weights,
+            keep,
         )
         return carry, (ecp, alpha)
 
@@ -392,7 +397,7 @@ def _compute_tarp(
     distance: Callable,
     num_bins: int,
     z_score_theta: bool,
-    weights: Array,
+    keep: Array,
 ) -> Tuple[Array, Array, Array]:
     """
     Core TARP computation (JIT-compiled).
@@ -405,8 +410,8 @@ def _compute_tarp(
     f_i ~ Uniform(0, 1), so the empirical CDF of {f_i} should follow the
     diagonal.
 
-    ``weights``, shape ``(dim_theta,)``, is 1 for the parameters that enter the
-    distance and 0 for those left out.
+    ``keep``, shape ``(dim_theta,)``, is True for the parameters that enter the
+    distance and False for those left out.
     """
     num_posterior_samples, num_tarp_samples, _ = posterior_samples.shape
 
@@ -421,11 +426,11 @@ def _compute_tarp(
         thetas = (thetas - lo) / denom
         references = (references - lo) / denom
 
-    # A left-out parameter is zero in all three arrays, so it adds nothing to
-    # the distances.
-    posterior_samples = posterior_samples * weights
-    thetas = thetas * weights
-    references = references * weights
+    # A left-out parameter is set to zero in all three arrays, so it adds
+    # nothing to the distances, even if some of its draws are not finite.
+    posterior_samples = jnp.where(keep, posterior_samples, 0.0)
+    thetas = jnp.where(keep, thetas, 0.0)
+    references = jnp.where(keep, references, 0.0)
 
     # For each simulation i, compute f_i = |{s : d(r_i, s) < d(r_i, θ_i)}| / N_post.
     # f_i is the fraction of posterior samples closer to the reference than
@@ -460,12 +465,17 @@ def _constant_parameters(thetas: Array) -> np.ndarray:
 def _get_tarp_bounds(
     thetas: Array, posterior_samples: Optional[Array] = None
 ) -> Tuple[Array, Array]:
-    """Per-parameter min and max over the truths, and the samples if given."""
+    """Per-parameter min and max over the truths, and the samples if given.
+
+    Draws that are not finite are ignored: a single one would make the box, and
+    with it every distance, non-finite.
+    """
     lo = thetas.min(axis=0)
     hi = thetas.max(axis=0)
     if posterior_samples is not None:
-        lo = jnp.minimum(lo, posterior_samples.min(axis=(0, 1)))
-        hi = jnp.maximum(hi, posterior_samples.max(axis=(0, 1)))
+        finite = jnp.isfinite(posterior_samples)
+        lo = jnp.minimum(lo, jnp.where(finite, posterior_samples, lo).min(axis=(0, 1)))
+        hi = jnp.maximum(hi, jnp.where(finite, posterior_samples, hi).max(axis=(0, 1)))
     return lo, hi
 
 
