@@ -15,6 +15,7 @@ import base64
 import dataclasses
 import json
 import os
+import re
 from typing import Any, Callable, NamedTuple, Optional
 
 import jax
@@ -47,11 +48,14 @@ class TrainState:
     """
     Everything the training loop carries from one iteration to the next.
 
+    After a ``train`` without ``checkpoint_training``, the optimizers and the
+    best states are None, so that they do not stay in memory.
+
     Parameters
     ----------
-    optimizer : nnx.Optimizer
+    optimizer : nnx.Optimizer or None
         Optimizer of the model.
-    ema_optimizer : nnx.Optimizer
+    ema_optimizer : nnx.Optimizer or None
         Optimizer of the exponential moving average of the model.
     rngs : nnx.Rngs
         Random number generators of the training.
@@ -80,8 +84,8 @@ class TrainState:
         Whether early stopping ended the training.
     """
 
-    optimizer: nnx.Optimizer
-    ema_optimizer: nnx.Optimizer
+    optimizer: Optional[nnx.Optimizer]
+    ema_optimizer: Optional[nnx.Optimizer]
     rngs: nnx.Rngs
     rng_val: jax.Array
     target: int
@@ -122,9 +126,34 @@ def _training_dir(checkpoint_dir) -> str:
     return os.path.join(os.path.abspath(checkpoint_dir), TRAINING_DIR)
 
 
+def checkpoint_steps(folder) -> list:
+    """
+    Steps of the finalized checkpoints in a folder.
+
+    Only folders named by a step alone count, as for the orbax manager.
+    ``ocp.utils.checkpoint_steps`` also takes others that end in a number, such
+    as ``old_1`` or ``plots_2026``.
+
+    Parameters
+    ----------
+    folder : str or os.PathLike
+        Folder that holds one checkpoint per step. It may be missing.
+
+    Returns
+    -------
+    list of int
+        The steps, in increasing order.
+    """
+    return sorted(
+        int(path.name)
+        for path in ocp.utils.checkpoint_steps_paths(folder)
+        if re.fullmatch("0|[1-9][0-9]*", path.name)
+    )
+
+
 def _training_steps(checkpoint_dir) -> list:
     """Steps of the finalized training checkpoints, oldest first."""
-    return sorted(ocp.utils.checkpoint_steps(_training_dir(checkpoint_dir)))
+    return checkpoint_steps(_training_dir(checkpoint_dir))
 
 
 def latest_training_step(checkpoint_dir) -> Optional[int]:
@@ -325,10 +354,11 @@ def read_training_checkpoint(
 
     raise ValueError(
         f"no training checkpoint under {folder} can be read (tried steps "
-        f"{unreadable}). Either the files are damaged, or the model, the "
-        "optimizer or the random-number streams (rngs) differ from those that "
-        "wrote them. To keep the trained weights, load them with "
-        "restore_intermediate() and train in another checkpoint_dir."
+        f"{unreadable}). Either the files are damaged, or there was not enough "
+        "memory to read them, or the model, the optimizer or the random-number "
+        "streams (rngs) differ from those that wrote them. To keep the trained "
+        "weights, load them with restore_intermediate() and train in another "
+        "checkpoint_dir."
     ) from error
 
 

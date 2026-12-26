@@ -243,13 +243,16 @@ class ConditionalFlowPipeline(AbstractPipeline):
         ------
         ValueError, RuntimeError
             As :meth:`AbstractPipeline.train`, for example if an existing final
-            checkpoint would keep the new one from being written.
+            checkpoint would keep the new one from being written, or if
+            ``checkpoint_dir`` holds the finished training of another
+            ``experiment_id``.
 
         Warns
         -----
         UserWarning
             If :meth:`fit_standardization` was not called, and as
-            :meth:`AbstractPipeline.train`.
+            :meth:`AbstractPipeline.train`, for example if settings differ from
+            those of the training checkpoint.
         """
         if not self._standardized:
             warnings.warn(

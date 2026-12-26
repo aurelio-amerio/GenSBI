@@ -69,18 +69,34 @@ def _host(leaf):
     return np.array(leaf)
 
 
-def _trees(pipeline):
-    """NumPy copies of everything a training changes."""
+def _trees(pipeline, optimizer=None):
+    """NumPy copies of everything a training changes.
+
+    Without ``checkpoint_training`` the optimizer is not kept: pass it.
+    """
     nodes = {
         "model": pipeline.model,
         "ema_model": pipeline.ema_model,
-        "optimizer": pipeline.train_state.optimizer,
+        "optimizer": optimizer or pipeline.train_state.optimizer,
         "rngs": pipeline.train_state.rngs,
     }
     return {
         name: jax.tree.map(_host, nnx.to_pure_dict(nnx.state(node)))
         for name, node in nodes.items()
     }
+
+
+def _record_optimizers(pipeline):
+    """List that receives every optimizer the pipeline builds."""
+    built = []
+    build = pipeline._get_optimizer
+
+    def recording():
+        built.append(build())
+        return built[-1]
+
+    pipeline._get_optimizer = recording
+    return built
 
 
 def _assert_trees_equal(a, b):
@@ -112,22 +128,26 @@ def test_conflicting_interval_keys_raise(tmp_path):
 
 
 def test_train_state_after_a_plain_run(tmp_path):
-    p = _pipeline(tmp_path)
+    p = _pipeline(tmp_path, early_stopping=True)
     assert p.train_state is None
+    optimizers = _record_optimizers(p)
     losses, val_losses = p.train(nnx.Rngs(0), save_model=False)
     s = p.train_state
     assert (s.step, s.target, s.finished, s.stopped_early) == (12, 12, True, False)
-    assert int(s.optimizer.step[...]) == 12
+    assert int(optimizers[0].step[...]) == 12
     assert s.loss_array is losses and s.val_loss_array is val_losses
-    assert set(_trees(p)) == {"model", "ema_model", "optimizer", "rngs"}
+    # each of these is as large as the model or larger
+    assert s.optimizer is None and s.ema_optimizer is None
+    assert s.best_state is None and s.best_state_ema is None
 
 
 def test_two_identical_runs_end_in_identical_states(tmp_path):
     runs = []
     for name in ("a", "b"):
         p = _pipeline(tmp_path / name, multistep=2)
+        optimizers = _record_optimizers(p)
         p.train(nnx.Rngs(0), save_model=False)
-        runs.append(_trees(p))
+        runs.append(_trees(p, optimizers[0]))
     _assert_trees_equal(*runs)
 
 
@@ -136,7 +156,7 @@ def test_train_state_records_early_stopping(tmp_path, nsteps):
     # every validation counts against the patience, so the 11th one, after
     # update 12, exhausts it, also when that is the last update
     p = _pipeline(tmp_path, nsteps=nsteps, val_every=1, early_stopping=True,
-                  val_error_ratio=0.0)
+                  val_error_ratio=0.0, checkpoint_training=True)
     _, val_losses = p.train(nnx.Rngs(0), save_model=False)
     s = p.train_state
     assert (s.step, s.target, s.stopped_early, s.finished) == (12, nsteps, True, True)
@@ -222,10 +242,11 @@ def test_resumed_run_equals_uninterrupted(tmp_path, multistep):
 
 def test_switch_does_not_change_the_result(tmp_path):
     a = _pipeline(tmp_path / "a")
+    optimizers = _record_optimizers(a)
     losses, val_losses = _train(a)
     b = _pipeline(tmp_path / "b")
     resumable = _train(b, checkpoint_training=True)  # the argument sets the switch
-    _assert_trees_equal(_trees(b), _trees(a))
+    _assert_trees_equal(_trees(b), _trees(a, optimizers[0]))
     assert resumable == ([float(x) for x in losses], [float(x) for x in val_losses])
     assert latest_training_step(tmp_path / "b" / "ckpt") == 12
 
@@ -272,13 +293,14 @@ def test_kill_between_checkpoints(tmp_path):
 
 
 def test_progress_content(tmp_path):
-    p = _resumable(tmp_path, max_lr=np.float32(1e-3))
+    p = _resumable(tmp_path, max_lr=np.float32(1e-3), experiment_id=np.int64(3))
     del p.training_config["val_error_ratio"]
     losses, val_losses = _train(p, stop_at=7)
     progress = _progress(tmp_path, p)
     assert progress["version"] == PROGRESS_VERSION
     assert (progress["step"], progress["target"]) == (7, 12)
     assert progress["stopped_early"] is False
+    assert progress["experiment_id"] == 3
     assert progress["loss_array"] == losses and len(losses) == 2
     assert progress["val_loss_array"] == val_losses
     assert set(progress["config"]) == set(COMPARED_KEYS)
@@ -405,6 +427,7 @@ def test_non_finite_loss_writes_no_checkpoint(tmp_path):
         _train(p)
     folder = tmp_path / "ckpt" / "training"
     assert str(folder) in str(error.value)
+    assert "learning rate" in str(error.value) and "again" in str(error.value)
     assert _steps(folder) == [2, 4]
 
 
@@ -668,12 +691,92 @@ def test_extension_needs_a_new_experiment_id(tmp_path):
     assert _steps(tmp_path / "ckpt" / "training") == [12]
 
     c = _resumable(tmp_path, experiment_id=2, nsteps=16)
-    with pytest.warns(UserWarning, match=r"nsteps: 12 -> 16"):
+    with pytest.warns(UserWarning, match=r"nsteps: 12 -> 16") as record:
         c.train(nnx.Rngs(0))
+    assert len(_gensbi_warnings(record)) == 1
     assert c.train_state.step == 16
     assert (tmp_path / "ckpt" / "1").is_dir() and (tmp_path / "ckpt" / "2").is_dir()
     c.restore_model(1)
     _assert_trees_equal(_weights(c.model), at_12)
+
+
+@pytest.mark.parametrize("stop_at", [None, 5])  # 5: nothing is trained in the call
+def test_new_experiment_id_on_an_unfinished_run_warns(tmp_path, stop_at):
+    _train(_resumable(tmp_path), stop_at=5)
+    c = _resumable(tmp_path, experiment_id=2, max_lr=5e-3)
+    with pytest.warns(UserWarning, match="experiment_id=1") as record:
+        c.train(nnx.Rngs(1), stop_at=stop_at)
+    messages = _gensbi_warnings(record)
+    assert len(messages) == 1
+    assert "experiment_id=2" in messages[0] and "own checkpoint_dir" in messages[0]
+    # settings that are not used in this call are not reported
+    assert ("max_lr: 0.0001 -> 0.005" in messages[0]) is (stop_at is None)
+    assert c.train_state.step == (stop_at or 12)
+    assert (tmp_path / "ckpt" / "2").exists() is (stop_at is None)
+    if stop_at is None:  # from here on it is the training of experiment 2
+        with warnings.catch_warnings(record=True) as record:
+            warnings.simplefilter("always")
+            _resumable(tmp_path, experiment_id=2, max_lr=5e-3).train(nnx.Rngs(1))
+        assert _gensbi_warnings(record) == []
+
+
+@pytest.mark.parametrize("save_model", [True, False])
+def test_new_experiment_id_on_a_finished_run_raises(tmp_path, save_model):
+    _resumable(tmp_path).train(nnx.Rngs(0))
+    p = _resumable(tmp_path, experiment_id=2, max_lr=5e-3)
+    _forbid_save_model(p)
+    with pytest.raises(ValueError, match="experiment_id=2") as error:
+        p.train(nnx.Rngs(1), save_model=save_model)
+    for way_out in ("another checkpoint_dir", "larger nsteps", "experiment_id=1"):
+        assert way_out in str(error.value)
+    assert _steps(tmp_path / "ckpt") == [1]
+    assert _steps(tmp_path / "ckpt" / "training") == [12]
+
+
+def test_new_experiment_id_after_an_early_stop_raises(tmp_path):
+    config = dict(val_every=1, early_stopping=True, val_error_ratio=0.0)
+    _train(_resumable(tmp_path, nsteps=20, **config))
+    with pytest.raises(ValueError, match="another checkpoint_dir") as error:
+        _train(_resumable(tmp_path, nsteps=30, experiment_id=2, **config))
+    assert "nsteps" not in str(error.value)  # it would not help
+
+
+def test_changed_settings_on_a_finished_run_warn(tmp_path):
+    a = _resumable(tmp_path)
+    a.train(nnx.Rngs(0))
+    p = _resumable(tmp_path, max_lr=5e-3, val_every=2, nsteps=6)
+    with pytest.warns(UserWarning, match="nothing is trained") as record:
+        p.train(nnx.Rngs(0))
+    messages = _gensbi_warnings(record)
+    assert len(messages) == 1 and "no effect" in messages[0]
+    assert "max_lr: 0.0001 -> 0.005" in messages[0] and "val_every: 3 -> 2" in messages[0]
+    assert "nsteps" not in messages[0] and "target" not in messages[0]
+    _assert_trees_equal(_trees(p), _trees(a))
+
+
+def _rename_final_checkpoint(folder):
+    for parent in (folder / "ckpt", folder / "ckpt" / "ema"):
+        (parent / "1").rename(parent / "old_1")
+
+
+def test_folders_with_a_number_in_their_name_are_not_final_checkpoints(tmp_path):
+    (tmp_path / "ckpt" / "plots_2026").mkdir(parents=True)
+    _resumable(tmp_path).train(nnx.Rngs(0))
+    assert _steps(tmp_path / "ckpt") == [1]
+
+    _rename_final_checkpoint(tmp_path)
+    _resumable(tmp_path).train(nnx.Rngs(0))  # finished: writes the missing one
+    for folder in ("ckpt", "ckpt/ema"):
+        assert _steps(tmp_path / folder) == [1]
+        shutil.rmtree(tmp_path / folder / "1")
+
+    c = _resumable(tmp_path, nsteps=16)
+    with pytest.warns(UserWarning, match="nsteps: 12 -> 16"):
+        c.train(nnx.Rngs(0))  # old_1 does not block an extension
+    assert c.train_state.step == 16
+    restored = _pipeline(tmp_path)
+    restored.restore_model(1)
+    _assert_trees_equal(_weights(restored.model), _weights(c.model))
 
 
 @pytest.mark.parametrize("left", ["both", "ema"])
@@ -717,6 +820,19 @@ def test_changed_optimizer_structure_raises_and_keeps_checkpoints(tmp_path):
     with pytest.raises(ValueError, match="restore_intermediate"):
         _train(_resumable(tmp_path, checkpoint_every=2, multistep=2))
     assert _steps(tmp_path / "ckpt" / "training") == [2, 4]
+
+
+@pytest.mark.parametrize("saved, current", [((), ("extra",)), (("extra",), ())])
+def test_changed_rngs_streams_raise_and_keep_checkpoints(tmp_path, saved, current):
+    def rngs(streams):
+        return nnx.Rngs(0, **{name: 1 for name in streams})
+
+    p = _resumable(tmp_path, checkpoint_every=2)
+    p.train(rngs(saved), save_model=False, stop_at=4)
+    with pytest.raises(ValueError, match="rngs"):
+        _resumable(tmp_path).train(rngs(current), save_model=False)
+    assert _steps(tmp_path / "ckpt" / "training") == [2, 4]
+    assert not (tmp_path / "ckpt" / "training_damaged").exists()
 
 
 def test_newer_progress_version_raises(tmp_path, monkeypatch, capsys):
@@ -866,6 +982,7 @@ def test_damaged_newest_checkpoint_in_a_run(tmp_path):
     messages = _gensbi_warnings(record)
     assert len(messages) == 1
     assert str(aside / "8") in messages[0] and "continues from step 4" in messages[0]
+    assert "not enough memory" in messages[0]
     _assert_trees_equal(_trees(c), _trees(a))
     assert lc == la
     assert _steps(folder) == [8, 12]

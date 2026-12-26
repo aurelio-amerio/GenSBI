@@ -12,6 +12,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import optax
+import orbax.checkpoint as ocp
 import pytest
 from flax import nnx
 
@@ -20,6 +21,7 @@ from gensbi.recipes.training_checkpoint import (
     TRAINING_DIR,
     TrainState,
     batch_fingerprint,
+    checkpoint_steps,
     decode_loader_state,
     encode_loader_state,
     fingerprints_match,
@@ -180,6 +182,20 @@ def test_latest_step(tmp_path):
     assert latest_training_step(tmp_path) == 4
 
 
+def test_only_folders_named_by_a_step_are_checkpoints(tmp_path):
+    assert checkpoint_steps(tmp_path / "missing") == []
+    for name in ("10", "2", "0", "x_8", "plots_2026", "08", "9.orbax-checkpoint-tmp-1"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "7").touch()
+    assert checkpoint_steps(tmp_path) == [0, 2, 10]
+    # the same as the orbax manager, which decides what is skipped
+    with ocp.CheckpointManager(
+        tmp_path, options=ocp.CheckpointManagerOptions(read_only=True)
+    ) as manager:
+        assert max(manager.all_steps()) == 10
+        assert 8 not in manager.all_steps() and 2026 not in manager.all_steps()
+
+
 def test_two_checkpoints_are_kept(tmp_path):
     _write(tmp_path, 2, 4, 6)
     assert _steps_on_disk(tmp_path) == [4, 6]
@@ -225,7 +241,7 @@ def test_nothing_readable_raises_and_deletes_nothing(tmp_path):
             _states(model, optimizer, nnx.Rngs(0, train_step=0)),
             log=_quiet,
         )
-    assert "rngs" in str(error.value)
+    assert "rngs" in str(error.value) and "not enough memory" in str(error.value)
     assert error.value.__cause__ is not None
     assert _steps_on_disk(tmp_path) == [2, 4]
 

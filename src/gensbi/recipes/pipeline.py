@@ -43,6 +43,7 @@ from gensbi.recipes.training_checkpoint import (
     LoadedCheckpoint,
     TrainState,
     batch_fingerprint,
+    checkpoint_steps,
     decode_loader_state,
     encode_loader_state,
     fingerprints_match,
@@ -134,6 +135,11 @@ def _cast_state_to_target_dtypes(state: nnx.State, target_state: nnx.State) -> n
             new[k] = arr
     nnx.replace_by_pure_dict(state, tu.unflatten_dict(new))
     return state
+
+
+def _plain_scalar(value):
+    """``value``, or the Python scalar if it is a NumPy or JAX one (for JSON)."""
+    return value.item() if hasattr(value, "item") else value
 
 
 def _uncommitted(leaf):
@@ -1059,7 +1065,8 @@ class AbstractPipeline(abc.ABC):
             raise ValueError(
                 f"no weights can be read from the training {which} in "
                 f"{checkpoint_dir}: either the model differs from the saved one, "
-                "or the files are damaged"
+                "or the files are damaged, or there was not enough memory to read "
+                "them"
             ) from error
         for name, restored in states.items():
             node = nodes[name]
@@ -1445,42 +1452,79 @@ class AbstractPipeline(abc.ABC):
         """The values of ``COMPARED_KEYS`` in use, JSON-serializable."""
         config = {key: self.training_config.get(key) for key in COMPARED_KEYS}
         config["val_error_ratio"] = self._val_error_ratio()
-        # NumPy and JAX scalars are not JSON-serializable
-        return {
-            key: value.item() if hasattr(value, "item") else value
-            for key, value in config.items()
-        }
+        return {key: _plain_scalar(value) for key, value in config.items()}
 
-    def _warn_changed_config(self, progress: dict, target: int) -> None:
-        """Warn if this call trains with other settings than the checkpoint.
+    def _compare_with_checkpoint(
+        self, state: TrainState, progress: dict, trains: bool
+    ) -> None:
+        """Tell the user if this call is not the one that wrote the checkpoint.
 
         Parameters
         ----------
+        state : TrainState
+            State of the training, as loaded.
         progress : dict
             Stored bookkeeping of the training checkpoint.
-        target : int
-            Number of weight updates at which this call ends.
+        trains : bool
+            Whether this call trains at least one weight update.
+
+        Raises
+        ------
+        ValueError
+            If the training is finished and belongs to another ``experiment_id``.
 
         Warns
         -----
         UserWarning
-            Once, listing every difference.
+            Once, if an unfinished training belongs to another
+            ``experiment_id``, if this call trains with other settings, or if
+            settings were changed for a finished training. In the last case the
+            target and ``nsteps`` do not count.
         """
+        checkpoint_dir = self.training_config["checkpoint_dir"]
+        experiment_id = _plain_scalar(self.training_config["experiment_id"])
+        stored_id = progress["experiment_id"]
+        if state.finished and experiment_id != stored_id:
+            # Its weights would be saved as those of the new experiment.
+            extend = (
+                "" if state.stopped_early else "a larger nsteps to extend this one, "
+            )
+            raise ValueError(
+                f"{checkpoint_dir} holds the finished training of "
+                f"experiment_id={stored_id}, so nothing would be trained for "
+                f"experiment_id={experiment_id}. Use another checkpoint_dir for a "
+                f"new training, {extend}or experiment_id={stored_id} to get this "
+                "model back."
+            )
+
         stored = {"target": progress["target"], **progress["config"]}
-        current = {"target": int(target), **self._get_compared_config()}
-        changes = [
+        current = {"target": int(state.target), **self._get_compared_config()}
+        ignored = ("target", "nsteps") if state.finished else ()
+        changes = ", ".join(
             f"{key}: {stored.get(key)} -> {value}"
             for key, value in current.items()
-            if stored.get(key) != value
-        ]
-        if changes:
-            warnings.warn(
-                "the settings differ from those of the training checkpoint ("
-                + ", ".join(changes)
-                + "); the training continues with the current ones",
-                UserWarning,
-                stacklevel=3,
+            if stored.get(key) != value and key not in ignored
+        )
+        messages = []
+        if experiment_id != stored_id:
+            messages.append(
+                f"{checkpoint_dir} holds the training of experiment_id={stored_id}: "
+                "this call continues that training, and its final checkpoint is "
+                f"saved as experiment_id={experiment_id}. A new training needs its "
+                "own checkpoint_dir."
             )
+        if changes and state.finished:
+            messages.append(
+                "the training is finished and nothing is trained, so these changed "
+                f"settings have no effect: {changes}"
+            )
+        elif changes and trains:
+            messages.append(
+                "the settings differ from those of the training checkpoint "
+                f"({changes}); the training continues with the current ones"
+            )
+        if messages:
+            warnings.warn(" Also, ".join(messages), UserWarning, stacklevel=3)
 
     def _move_damaged_aside(self, damaged: list, step: int) -> None:
         """Move the training checkpoints that could not be read out of the way.
@@ -1505,8 +1549,9 @@ class AbstractPipeline(abc.ABC):
             f"the training checkpoints at steps {damaged} could not be read and "
             f"were moved to {', '.join(moved)}; the training continues from step "
             f"{step}. If one is readable after all (the error, logged above, may "
-            "have been temporary), it can be continued from: remove the newer ones "
-            f"in {os.path.join(checkpoint_dir, TRAINING_DIR)} and move it back there "
+            "have been temporary, or there was not enough memory), it can be "
+            "continued from: remove the newer ones in "
+            f"{os.path.join(checkpoint_dir, TRAINING_DIR)} and move it back there "
             "under its step number. Otherwise delete it to free disk space.",
             UserWarning,
             stacklevel=3,
@@ -1522,7 +1567,7 @@ class AbstractPipeline(abc.ABC):
         """
         checkpoint_dir = self.training_config["checkpoint_dir"]
         return [
-            ocp.utils.checkpoint_steps(folder)
+            checkpoint_steps(folder)
             for folder in (checkpoint_dir, os.path.join(checkpoint_dir, "ema"))
         ]
 
@@ -1593,8 +1638,8 @@ class AbstractPipeline(abc.ABC):
         -------
         dict
             Everything in ``state`` that is not saved as an ``nnx.State``, and
-            what a later call compares: the training config and the fingerprint
-            of the validation batch.
+            what a later call compares: the ``experiment_id``, the training
+            config and the fingerprint of the validation batch.
         """
         progress = {
             "version": PROGRESS_VERSION,
@@ -1608,6 +1653,7 @@ class AbstractPipeline(abc.ABC):
             "val_loss_array": [float(loss) for loss in state.val_loss_array],
             "rng_val": jax.random.key_data(state.rng_val).tolist(),
             "val_fingerprint": self._val_fingerprint,
+            "experiment_id": _plain_scalar(self.training_config["experiment_id"]),
             "config": self._get_compared_config(),
             "gensbi_version": __version__,
         }
@@ -1650,7 +1696,9 @@ class AbstractPipeline(abc.ABC):
             raise RuntimeError(
                 f"the training loss is {float(state.l_train)} at step {state.step}; "
                 "no training checkpoint was written, and the earlier ones are kept "
-                f"in {manager.directory}"
+                f"in {manager.directory}. Check the data or lower the learning rate, "
+                "then run the script again: it continues from the last checkpoint "
+                "there, or starts at step 0 if there is none."
             )
         states = {name: nnx.state(node) for name, node in self._train_nodes(state).items()}
         if state.best_state is not None:
@@ -1794,7 +1842,7 @@ class AbstractPipeline(abc.ABC):
         loaded = self._load_train_state(state)
         if loaded is None:
             wip_dir = os.path.join(checkpoint_dir, "wip")
-            if ocp.utils.checkpoint_steps(wip_dir):
+            if checkpoint_steps(wip_dir):
                 tqdm.write(
                     f"the checkpoints in {wip_dir} hold only weights and cannot be "
                     "continued: training starts at step 0"
@@ -1862,7 +1910,8 @@ class AbstractPipeline(abc.ABC):
             A training that stopped early or has reached ``nsteps`` of this call
             is finished and is not trained again: its weights are loaded and its
             history returned. A larger ``nsteps`` extends a training that did not
-            stop early.
+            stop early. Every new training needs its own ``checkpoint_dir``: a new
+            ``experiment_id`` alone continues the one that is there.
         stop_at : int, optional
             Stop after this many weight updates in total, counting those of
             earlier calls, and leave the pipeline ready for sampling. A later
@@ -1886,10 +1935,11 @@ class AbstractPipeline(abc.ABC):
             0 and the number of weight updates, or is below the step reached; if
             ``checkpoint_training`` is off and ``checkpoint_dir`` holds training
             checkpoints; if none of the training checkpoints can be read, or one
-            was written in a newer format; or if, with ``checkpoint_training``
-            and ``save_model``, weight updates remain and there is a final
-            checkpoint under this ``experiment_id`` or a higher one, which would
-            keep the new one from being written.
+            was written in a newer format; if ``checkpoint_dir`` holds the
+            finished training of another ``experiment_id``; or if, with
+            ``checkpoint_training`` and ``save_model``, weight updates remain and
+            there is a final checkpoint under this ``experiment_id`` or a higher
+            one, which would keep the new one from being written.
         RuntimeError
             If the training loss is not finite when a training checkpoint is
             due, if orbax skipped the checkpoint, or if a failed attempt to set
@@ -1901,12 +1951,14 @@ class AbstractPipeline(abc.ABC):
             With ``checkpoint_training``, if weight updates remain and a training
             checkpoint that could not be read was moved aside; if the validation
             batch is not the one of the checkpoint; if the position of the
-            training iterator cannot be stored or set; if weight updates remain
-            and the number of them or one of the settings in
+            training iterator cannot be stored or set; if an unfinished training
+            was last saved under another ``experiment_id``; if weight updates
+            remain and the number of them or one of the settings in
             :data:`gensbi.recipes.training_checkpoint.COMPARED_KEYS` differs
-            from the checkpoint; or if the final checkpoint of a finished
-            training is missing and a higher ``experiment_id`` keeps it from
-            being written.
+            from the checkpoint; if one of these settings other than ``nsteps``
+            was changed for a finished training, where it has no effect; or if
+            the final checkpoint of a finished training is missing and a higher
+            ``experiment_id`` keeps it from being written.
         """
         if self.train_dataset_iter is None or self.val_dataset_iter is None:
             raise ValueError(
@@ -1942,6 +1994,7 @@ class AbstractPipeline(abc.ABC):
             self._check_final_checkpoint_is_free()
 
         if loaded is not None:
+            self._compare_with_checkpoint(state, loaded.progress, start < end)
             # min_val, if it is not stored, must be measured in the same mode as
             # the validations of the loop; an earlier call leaves eval mode
             self.model.train()
@@ -2024,7 +2077,6 @@ class AbstractPipeline(abc.ABC):
         training_manager = None
         if checkpoint_training and start < end:
             if loaded is not None:
-                self._warn_changed_config(loaded.progress, state.target)
                 # before the manager is opened, so that it does not list them
                 self._move_damaged_aside(loaded.damaged, state.step)
             training_manager = open_training_manager(
@@ -2144,6 +2196,11 @@ class AbstractPipeline(abc.ABC):
                 self.save_model(experiment_id)
 
         self._wrap_model()
+
+        if not checkpoint_training:
+            # 3-5 times the size of the model, and nothing continues from them
+            state.optimizer = state.ema_optimizer = None
+            state.best_state = state.best_state_ema = None
 
         return state.loss_array, state.val_loss_array
 
