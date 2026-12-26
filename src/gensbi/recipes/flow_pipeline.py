@@ -254,7 +254,8 @@ class ConditionalFlowPipeline(AbstractPipeline):
         if not self._standardized:
             warnings.warn(
                 "fit_standardization() was not called before train(); the "
-                "Standardize bijection stays at identity. Call "
+                "Standardize bijection stays at identity, unless a training "
+                "checkpoint supplies stored statistics. Call "
                 "pipeline.fit_standardization(theta_train) first if you want "
                 "input standardization.",
                 UserWarning, stacklevel=2)
