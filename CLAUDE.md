@@ -102,7 +102,7 @@ The developer-facing ones are also written up for humans under "Development conv
   `model(t, obs, node_ids)`. Data is always `(batch, dim, ch)`; `dim_obs` / `dim_cond` may be
   tuples for 2D data. NPE convention: `obs = theta`, `cond = x`.
 - **Step counts** (`nsteps`, `warmup_steps`, `val_every`, `save_every`) are weight updates; `multistep` only sets how many mini-batches make one.
-- **Two kinds of checkpoint.** A finished model is weights only (`save_model`, safetensors); a training in progress saves its full state under `<checkpoint_dir>/training/` when `checkpoint_training` is on.
+- **Two kinds of checkpoint.** A finished model is weights only (`save_model`, safetensors); a training in progress saves its full state under `<checkpoint_dir>/training/<experiment_id>/` when `checkpoint_training` is on. Every `experiment_id` has its own chain; never read or write another one's, except to load it for `extend_from`.
 - **Sampler kwargs are strict.** The method sampler/log-prob builders raise `TypeError` on
   unknown keyword arguments; model-level extras (e.g. an `encoder_key`) go through
   `model_extras={...}`, which `sample_batched` forwards per condition.

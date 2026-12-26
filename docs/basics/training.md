@@ -205,11 +205,12 @@ These are the standard hyperparameters available in `AbstractPipeline`:
 | `multistep`      | `1`             | **Gradient Accumulation**. Averages gradients over $N$ mini-batches for each weight update. |
 | `ema_decay`      | `0.999`         | Decay rate for the Exponential Moving Average.               |
 | `val_every`      | `100`           | How often to run validation.                                 |
-| `checkpoint_every` | unset (off)   | How often to save an intermediate checkpoint: weights only under `checkpoint_dir/wip`, or the full training state under `checkpoint_dir/training` with `checkpoint_training`. |
+| `checkpoint_every` | unset (off)   | How often to save an intermediate checkpoint: weights only under `checkpoint_dir/wip/<experiment_id>`, or the full training state under `checkpoint_dir/training/<experiment_id>` with `checkpoint_training`. |
 | `save_every`     | unset (off)     | The old name of `checkpoint_every`. Setting both to different values is an error. |
 | `checkpoint_training` | `False`    | Save what is needed to continue the training, and continue from it. See [Splitting a training across jobs](#splitting-a-training-across-jobs). |
 | `early_stopping` | `True`          | Whether to enable early stopping.                            |
 | `val_error_ratio` | `1.3`          | Threshold ratio of validation loss to best validation loss for incrementing the early-stopping counter. |
+| `experiment_id` | `1`             | Integer label of the training. Each one has its own final model, training checkpoints and intermediate weights in `checkpoint_dir`. |
 | `checkpoint_dir` | `./checkpoints` | Directory to save model states. Created when something is first saved, or when training starts if `checkpoint_every` or `checkpoint_training` is set. |
 
 These are the defaults of the `training_config` dictionary. A YAML config that leaves out a key gets the same value, except for `nsteps` (`30,000`), `max_lr` (`1e-3`), `min_lr` (`0` instead of `1e-6`) and `decay_transition` (`0.85`).
@@ -274,7 +275,7 @@ training:
   checkpoint_training: true   # the switch
 ```
 
-Give every training its own `checkpoint_dir`: a new `experiment_id` alone does not start a new training (see "Finished runs and extensions" below). The script needs nothing else:
+Give every training its own `experiment_id`: the same id continues its training, a new id starts a new one. Several trainings can share a `checkpoint_dir`. The script needs nothing else:
 
 ```python
 from flax import nnx
@@ -302,11 +303,11 @@ With a `training_config` dictionary, set the same keys in it. `train(..., checkp
 
 A killed job loses at most `checkpoint_every` weight updates. Without `checkpoint_every`, the state is saved only at a planned stop and at the end of the training, so a killed job loses everything since the last of these. Set it.
 
-Keep the switch on in every job. With it off, `train()` raises a `ValueError` if `checkpoint_dir` holds training checkpoints, because it would start again from step 0. The `wip` checkpoints of a run without the switch hold only weights and cannot be continued. The experimental VAE pipelines have their own loop and do not support `checkpoint_training`: they warn if it is on.
+Keep the switch on in every job. With it off, `train()` raises a `ValueError` if the `experiment_id` has training checkpoints, because it would start again from step 0. The `wip` checkpoints of a run without the switch hold only weights and cannot be continued. The experimental VAE pipelines have their own loop and do not support `checkpoint_training`: they warn if it is on.
 
 ### What is saved
 
-Training checkpoints are written to `<checkpoint_dir>/training/`, one folder per step, labelled with the number of weight updates completed. The two newest are kept. Each holds:
+Training checkpoints are written to `<checkpoint_dir>/training/<experiment_id>/`, one folder per step, labelled with the number of weight updates completed. The two newest are kept. Each holds:
 
 - the weights of the model and of the EMA model;
 - the state of the optimizer and of the EMA optimizer, including the position in the learning rate schedule;
@@ -314,9 +315,17 @@ Training checkpoints are written to `<checkpoint_dir>/training/`, one folder per
 - with early stopping, the best weights so far;
 - the loss history, the early-stopping bookkeeping, the compared settings (see below) and, if the training loader can tell it, its position.
 
-A training checkpoint is about 4-5 times the size of the model weights, and about 7 times with early stopping (`multistep > 1` adds one more, for the accumulated gradients). Plan disk space for three of them, as a new one is written before the oldest is removed. The last two stay in `training/` after the end of the training. Once the final checkpoint exists and you plan no extension, you can delete the folder.
+A training checkpoint is about 4-5 times the size of the model weights, and about 7 times with early stopping (`multistep > 1` adds one more, for the accumulated gradients). Plan disk space for three of them, as a new one is written before the oldest is removed. The last two stay there after the end of the training. Once the final checkpoint exists and you plan no extension, you can delete the folder.
 
-A trained model is still weights only: the final checkpoint and the safetensors export do not change.
+A trained model is still weights only: the final checkpoint and the safetensors export do not change. With `experiment_id` 1 and 2, `checkpoint_dir` looks like this:
+
+```
+checkpoints/
+    1/  2/                      final models
+    ema/1/  ema/2/              final EMA models
+    training/1/  training/2/    training checkpoints, one folder per step
+    wip/1/  wip_ema/1/          intermediate weights, without checkpoint_training
+```
 
 ### What is exact after a resume
 
@@ -328,7 +337,7 @@ A resumed training ends like an uninterrupted one: the same weights, EMA weights
   from gensbi.recipes import latest_training_step
 
   # None if there is no training checkpoint yet
-  start = latest_training_step("./checkpoints") or 0
+  start = latest_training_step("./checkpoints", experiment_id=1) or 0
   train_dataset = make_loader(seed=start)  # your own loader
   ```
 
@@ -346,13 +355,13 @@ On a finished run (see the next section) nothing is trained, so changed settings
 
 `early_stopping` can be switched on between jobs. The best weights are then counted from the resume on.
 
-A change to the model, to the kind of optimizer (including `multistep` from 1 to more than 1, or back) or to the streams of `rngs` cannot be continued: `train()` raises a `ValueError` and leaves the checkpoints in place. To keep the trained weights, load them with `restore_intermediate()` and train in another `checkpoint_dir`.
+A change to the model, to the kind of optimizer (including `multistep` from 1 to more than 1, or back) or to the streams of `rngs` cannot be continued: `train()` raises a `ValueError` and leaves the checkpoints in place. To keep the trained weights, load them with `restore_intermediate()`, then set a new `experiment_id` in `pipeline.training_config` and call `train()`.
 
 ### Finished runs and extensions
 
 A run is finished when it has reached `nsteps` (the argument of `train()`, else the config value) or when it stopped early. Calling `train()` on a finished run trains nothing: it loads the weights, writes the final checkpoint if it is missing (with `save_model=True`) and returns the loss history. So the same script can be resubmitted safely.
 
-To extend a run that reached its end, for example from 300k to 460k updates, raise `nsteps` and set a new, higher `experiment_id`:
+To extend a run that reached its end, for example from 300k to 460k updates, raise `nsteps`, set a new `experiment_id` and name the old one in `extend_from`:
 
 ```yaml
 training:
@@ -362,16 +371,26 @@ training:
   checkpoint_training: true
 ```
 
-The warning about the changed settings and the new `experiment_id` is expected. The new `experiment_id` keeps the old final checkpoint next to the new one; with the old one `train()` raises a `ValueError` before training.
+```python
+pipeline.train(rngs=nnx.Rngs(0), extend_from=1)
+```
+
+The training continues from the newest training checkpoint of experiment 1. Its new checkpoints and its final model are saved under experiment 2, and nothing of experiment 1 is changed. The warning about the changed settings is expected.
+
+- **Resubmit the same script.** Once experiment 2 has a training checkpoint of its own, it is continued from there and `extend_from` is ignored, with a line in the log. Keep `extend_from` in the script: without it, a job killed before the first checkpoint of experiment 2 would start a new training.
+- **Data.** If you seed your own loader with `latest_training_step`, use the step of experiment 1 as long as experiment 2 has none.
+- **Branches.** Experiment 1 may also be unfinished. Both can then be trained on.
+- **What cannot be extended.** `train()` raises a `ValueError` if experiment 1 has no training checkpoint, stopped early, or has already reached `nsteps`. So keep its `training/1/` folder until you have extended it.
 
 **The learning rate jumps back up.** The schedule is laid out from `training_config["nsteps"]`. A run that has reached the end of its schedule has decayed to `min_lr`, but in the schedule of 460k updates, step 300k is still before the decay (with `decay_transition: 0.8`, the decay starts at 368k). So the extension goes back to `max_lr` and decays again. The loss may rise at first, and the result is not that of a 460k run trained in one go. If you want to stay at `min_lr`, leave `training_config["nsteps"]` as it was and give the new length to the call instead: `pipeline.train(rngs, nsteps=460_000)`. Every later job of the extension must pass the same value.
 
-A run that stopped early is finished for good, also if the patience ran out on its last update. A larger `nsteps` does not continue it. To train it further, load its weights (`restore_model()` or `restore_intermediate()`), set another `checkpoint_dir` in `pipeline.training_config` and call `train()`, which starts a new run from these weights.
+A run that stopped early is finished for good, also if the patience ran out on its last update. Neither a larger `nsteps` nor `extend_from` continues it. To train it further, load its weights (`restore_model()` or `restore_intermediate()`), set a new `experiment_id` in `pipeline.training_config` and call `train()` without `extend_from`. This starts a new run from these weights.
 
-**One `checkpoint_dir` per training.** The pipeline continues whatever training is in `checkpoint_dir`, also if the `experiment_id` is another one, because an extension looks the same:
+**Final models are never overwritten.** If there is already a final model under the `experiment_id`:
 
-- If updates remain, you get a warning, and the old training is continued and saved under the new `experiment_id`.
-- If the old training is finished, `train()` raises a `ValueError` and saves nothing. Use another `checkpoint_dir` for a new training, a larger `nsteps` for an extension (not possible after an early stop), or the old `experiment_id` to get the old model back.
+- With `checkpoint_training` on, `train()` raises a `ValueError` before it trains, unless the run is finished or you pass `save_model=False`. Use a new `experiment_id` (with `extend_from` for an extension), or remove the old model, also under `ema/`.
+- With it off, you get a warning before the training. The training runs, but its model is not saved at the end, with a second warning.
+- `save_model()` keeps the old model and warns. The ids can be saved in any order.
 
 ### Stopping at a chosen step
 
@@ -394,13 +413,17 @@ pipeline.restore_intermediate()           # the newest intermediate checkpoint
 pipeline.export_safetensors("model.safetensors")
 ```
 
-`restore_intermediate` loads the model and EMA weights from `training/`, or from `wip` if there is no training checkpoint. It works on a pipeline built without data loaders.
+`restore_intermediate` loads the model and EMA weights of the current `experiment_id` from `training/<experiment_id>/`, or from `wip/<experiment_id>/` if there is no training checkpoint. It works on a pipeline built without data loaders.
+
+Earlier GenSBI versions wrote the intermediate weights of all experiments directly into `wip/` and `wip_ema/`. These are read if the `experiment_id` has no others, and a line is printed, as they do not tell their `experiment_id`. A new training leaves them alone. If the step of one of them equals the `experiment_id`, a training with `checkpoint_every` and without `checkpoint_training` raises a `ValueError`: move the old checkpoint away or use another id.
 
 ### Unreadable checkpoints
 
-If the newest training checkpoint cannot be read, the training continues from the one before it. The unreadable one is not deleted: it is moved to `<checkpoint_dir>/training_damaged/`, with a warning. Nothing cleans that folder, and each entry is a full checkpoint, so delete what you do not need.
+If the newest training checkpoint cannot be read, the training continues from the one before it. The unreadable one is not deleted: it is moved to `<checkpoint_dir>/training_damaged/<experiment_id>/`, with a warning. Nothing cleans that folder, and each entry is a full checkpoint, so delete what you do not need.
 
-The read error may have been temporary, for example a file system problem or not enough memory. If an entry turns out to be readable and you want to continue from it, remove the newer checkpoints in `training/` and move it back there under its step number.
+The read error may have been temporary, for example a file system problem or not enough memory. If an entry turns out to be readable and you want to continue from it, remove the newer checkpoints in `training/<experiment_id>/` and move it back there under its step number.
+
+An extension moves nothing: if it has to use an older checkpoint of the training in `extend_from`, you get a warning and the unreadable one stays where it is.
 
 If no checkpoint can be read, `train()` raises a `ValueError` and nothing is moved.
 
