@@ -112,7 +112,17 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     steps:
+      - name: Generate token
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.ICON_DEPLOY_APP_ID }}
+          private-key: ${{ secrets.ICON_DEPLOY_PRIVATE_KEY }}
+      # The push below reuses the credentials saved by checkout: the app is on the
+      # bypass list of the main ruleset, the default GITHUB_TOKEN is not.
       - uses: actions/checkout@v4
+        with:
+          token: ${{ steps.app-token.outputs.token }}
       - name: Download Test Reports
         uses: actions/download-artifact@v4
         with:
@@ -122,19 +132,12 @@ jobs:
         run: |
           mkdir -p img/badges
           cp -r reports/badges/*.svg img/badges/
-      - name: Generate token
-        id: app-token
-        uses: actions/create-github-app-token@v2
-        with:
-          app-id: ${{ vars.ICON_DEPLOY_APP_ID }}
-          private-key: ${{ secrets.ICON_DEPLOY_PRIVATE_KEY }}
       - name: Commit and push badges
         uses: stefanzweifel/git-auto-commit-action@v6
         with:
           commit_message: "Update badges [skip ci]"
           branch: main
           file_pattern: img/badges/*.svg
-          token: ${{ steps.app-token.outputs.token }}
 
   deploy-docs:
     needs: docs
