@@ -12,6 +12,9 @@ from .joint_pipeline import JointPipeline
 from .unconditional_pipeline import UnconditionalPipeline
 from .flow_pipeline import ConditionalFlowPipeline
 
+# Training checkpoints
+from .training_checkpoint import latest_training_step
+
 # ID-builder strategies
 from .id_strategies import IdStrategy, HealpixRope
 
@@ -31,6 +34,8 @@ __all__ = [
     "JointPipeline",
     "UnconditionalPipeline",
     "ConditionalFlowPipeline",
+
+    "latest_training_step",
 
     "IdStrategy",
     "HealpixRope",

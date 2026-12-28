@@ -202,7 +202,8 @@ class ConditionalFlowPipeline(AbstractPipeline):
         self._reshard()
         self._standardized = True
 
-    def train(self, rngs, nsteps=None, save_model=True):
+    def train(self, rngs, nsteps=None, save_model=True, *,
+              checkpoint_training=None, stop_at=None, extend_from=None):
         """Train the flow model, warning if standardization was skipped.
 
         Delegates to :meth:`AbstractPipeline.train` after checking that
@@ -220,7 +221,22 @@ class ConditionalFlowPipeline(AbstractPipeline):
             ``training_config["nsteps"]``.
         save_model : bool, optional
             If ``True`` (default), serialise the model to disk after
-            training.
+            training.  A planned stop never saves it, and an existing final
+            checkpoint of this ``experiment_id`` is never overwritten.
+        checkpoint_training : bool or None, optional
+            Whether to save everything needed to continue the training under
+            ``<checkpoint_dir>/training/<experiment_id>``, and to continue from
+            the newest checkpoint there.  If ``None`` (default), taken from
+            ``training_config["checkpoint_training"]``.
+        stop_at : int or None, optional
+            Stop after this many weight updates in total, counting those of
+            earlier calls; a later call continues the training.  Needs
+            ``checkpoint_training``.  Default is ``None``.
+        extend_from : int or None, optional
+            Continue the training of this other ``experiment_id`` as that of
+            the current one, which gets its own checkpoints.  Ignored if the
+            current one already has training checkpoints.  Needs
+            ``checkpoint_training``.  Default is ``None``.
 
         Returns
         -------
@@ -228,15 +244,37 @@ class ConditionalFlowPipeline(AbstractPipeline):
             Per-step training losses.
         val_loss_array : list
             Validation losses recorded at each validation checkpoint.
+
+        Raises
+        ------
+        ValueError, RuntimeError
+            As :meth:`AbstractPipeline.train`, for example if an existing final
+            checkpoint would keep the new one from being written, or if the
+            training of ``extend_from`` has already reached ``nsteps``.
+
+        Warns
+        -----
+        UserWarning
+            If :meth:`fit_standardization` was not called, and as
+            :meth:`AbstractPipeline.train`, for example if settings differ from
+            those of the training checkpoint.
         """
         if not self._standardized:
             warnings.warn(
                 "fit_standardization() was not called before train(); the "
-                "Standardize bijection stays at identity. Call "
+                "Standardize bijection stays at identity, unless a training "
+                "checkpoint supplies stored statistics. Call "
                 "pipeline.fit_standardization(theta_train) first if you want "
                 "input standardization.",
                 UserWarning, stacklevel=2)
-        return super().train(rngs, nsteps=nsteps, save_model=save_model)
+        return super().train(
+            rngs,
+            nsteps=nsteps,
+            save_model=save_model,
+            checkpoint_training=checkpoint_training,
+            stop_at=stop_at,
+            extend_from=extend_from,
+        )
 
     def get_sampler(self, x_o, use_ema=True, **kwargs):
         """Return a sampler closure for a single conditioning observation.

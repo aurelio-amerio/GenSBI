@@ -318,7 +318,7 @@ def test_intermediate_checkpoints_are_labelled_by_weight_update(tmp_path, multis
         tmp_path, early_stopping=False, multistep=multistep, save_every=2
     )
     pipeline.train(nnx.Rngs(0), nsteps=7, save_model=False)
-    wip = tmp_path / "ckpt" / "wip"
+    wip = tmp_path / "ckpt" / "wip" / "1"
     steps = sorted(int(d.name) for d in wip.iterdir() if d.name.isdigit())
     assert steps == [4, 6]  # max_to_keep=2
     assert pipeline.restore_intermediate() == 6

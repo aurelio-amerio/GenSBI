@@ -12,6 +12,27 @@ still bite code written against the first tutorials are collected in
 
 ## [Unreleased]
 
+### Added
+
+- Resumable training ([#61]): a training can be split across several jobs.
+  - `checkpoint_training` (config key and `train` argument, off by default):
+    save everything needed to continue the training under
+    `<checkpoint_dir>/training/<experiment_id>/`, and continue from the newest
+    checkpoint there. A new `experiment_id` starts a new training.
+  - `train(extend_from=...)`: train an existing `experiment_id` further under a
+    new one, which gets its own checkpoints and final model. It is not a config
+    key: `parse_training_config` raises a `ValueError` if a file has it.
+  - `checkpoint_every` (config key): interval of the intermediate checkpoints,
+    in weight updates. `save_every` is its old name and still works.
+  - `train(stop_at=...)`: stop after this many weight updates in total.
+  - `pipeline.train_state`: the state of the last training (step, finished,
+    loss history; with `checkpoint_training` also the optimizers).
+  - `gensbi.recipes.latest_training_step`: step of the newest training
+    checkpoint of an `experiment_id` in a `checkpoint_dir`.
+  - For subclasses with their own `train`: `_init_train_state`,
+    `_load_train_state`, `_save_train_state` and the module
+    `gensbi.recipes.training_checkpoint` (`TrainState` and related names).
+
 ### Breaking
 
 - Step counts are weight updates. This changes runs with `multistep > 1` only.
@@ -48,6 +69,22 @@ still bite code written against the first tutorials are collected in
   keeps one extra copy of the model and EMA weights in memory.
 - `save_safetensors` and `export_safetensors` create the parent folder of the
   file if it is missing.
+- The intermediate weights of `checkpoint_every` / `save_every` are written to
+  `wip/<experiment_id>/` and `wip_ema/<experiment_id>/` instead of `wip/` and
+  `wip_ema/`. A new training clears only those of its own `experiment_id`. It
+  raises a `ValueError` if that folder is an old checkpoint whose step equals
+  the `experiment_id`.
+- `restore_intermediate` reads the checkpoints of the current `experiment_id`:
+  the training checkpoints first, and `wip` only if there are none. Weights that
+  earlier versions wrote directly into `wip/` are read if there is neither.
+- `save_model` can save the `experiment_id`s in any order; one below the highest
+  was silently not saved. If the `experiment_id` exists, in `checkpoint_dir` or
+  in `ema/`, it keeps the old checkpoint and gives a `UserWarning` instead of
+  printing that the model was saved. `train()` gives the warning also before the
+  training. The experimental VAE pipelines have their own `save_model`, which is
+  unchanged and still skips an id below the highest.
+- `train()` raises a `ValueError` if `checkpoint_training` is off and the
+  `experiment_id` has training checkpoints.
 
 ### Fixed
 
@@ -61,14 +98,25 @@ still bite code written against the first tutorials are collected in
 - Early stopping had no effect if its condition was met at the last validation
   of a run: the last weights were kept.
 - Building a pipeline no longer creates `checkpoint_dir` ([#58]). It is created
-  when something is first saved, or when training starts if `save_every` is
-  set.
+  when something is first saved, or when training starts if `checkpoint_every`
+  (or `save_every`) or `checkpoint_training` is set.
+- A relative `checkpoint_dir`, such as `./checkpoints`, failed when the weights
+  were saved, which without intermediate checkpoints was after the whole
+  training. It now works for saving and restoring. The experimental VAE pipelines
+  still need an absolute path.
+- `restore_intermediate` failed if a job was killed between the saves of the
+  model and of the EMA model. It now uses the newest step that has both.
+- With a URL as `checkpoint_dir`, such as `gs://bucket/run`, a new training
+  clears the intermediate checkpoints of an earlier attempt, and saving no
+  longer leaves an empty local folder named after the URL. This is not tested
+  against a real bucket. `checkpoint_training` needs a folder on a file system.
 - TARP could be decided by a parameter that never varies in the test set
   ([#60]).
 
 [#58]: https://github.com/aurelio-amerio/GenSBI/issues/58
 [#59]: https://github.com/aurelio-amerio/GenSBI/issues/59
 [#60]: https://github.com/aurelio-amerio/GenSBI/issues/60
+[#61]: https://github.com/aurelio-amerio/GenSBI/issues/61
 
 ## [0.5.4] - 2026-11-24
 

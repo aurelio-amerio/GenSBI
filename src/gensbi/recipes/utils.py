@@ -423,6 +423,12 @@ def parse_training_config(config_path: str):
     -------
     training_config : dict
         Parsed training configuration dictionary.
+
+    Raises
+    ------
+    ValueError
+        If the ``training`` section has ``extend_from``, which is an argument of
+        ``train`` and would have no effect here.
     """
     import yaml
 
@@ -432,6 +438,11 @@ def parse_training_config(config_path: str):
     # Training parameters
     train_params = config.get("training", {})
     multistep = train_params.get("multistep", 1)
+    if "extend_from" in train_params:
+        raise ValueError(
+            f"{config_path}: extend_from is not a config key. Give it to the "
+            f"training instead: train(..., extend_from={train_params['extend_from']})"
+        )
 
     training_config = {
         "nsteps": train_params.get("nsteps", 30000),
@@ -444,11 +455,12 @@ def parse_training_config(config_path: str):
         # Optional method-specific parameters (override strategy defaults)
         "sigma_min": train_params.get("sigma_min", 0.002),
         "sigma_max": train_params.get("sigma_max", 80.0),
-        # Periodic intermediate checkpointing (see AbstractPipeline.train).
-        # Absent from the YAML -> None here -> train()'s
-        # `.get("save_every") or 0` keeps it off, unchanged behavior for
-        # every config that doesn't set it.
+        # Periodic intermediate checkpointing (see AbstractPipeline.train), in
+        # weight updates; save_every is an alias. Absent from the YAML -> None
+        # here -> off.
+        "checkpoint_every": train_params.get("checkpoint_every"),
         "save_every": train_params.get("save_every"),
+        "checkpoint_training": train_params.get("checkpoint_training", False),
         # Multi-device sharding (see AbstractPipeline.__init__). Absent ->
         # None -> single device and the "replicated" rule, as before.
         "mesh": train_params.get("mesh"),

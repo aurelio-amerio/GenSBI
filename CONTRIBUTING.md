@@ -63,6 +63,8 @@ These are the rules that are easy to break without noticing, because the thing t
 
 - **Step counts** (`nsteps`, `warmup_steps`, `val_every`, `save_every`) are weight updates; `multistep` only sets how many mini-batches make one.
 
+- **Two kinds of checkpoint.** A finished model is weights only (`save_model`, safetensors); a training in progress saves its full state under `<checkpoint_dir>/training/<experiment_id>/` when `checkpoint_training` is on. Every `experiment_id` has its own chain; never read or write another one's, except to load it for `extend_from`.
+
 - **Custom models follow a fixed call signature.** The pipelines call models positionally; see the [Custom Models](https://gensbi.com/advanced/custom_models.html) page before adding an architecture.
 
 ## Directory Structure
