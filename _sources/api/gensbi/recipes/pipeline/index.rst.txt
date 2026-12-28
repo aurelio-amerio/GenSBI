@@ -34,8 +34,11 @@ Functions
 
    gensbi.recipes.pipeline._cast_state_to_target_dtypes
    gensbi.recipes.pipeline._chunked_draw
+   gensbi.recipes.pipeline._is_weights_checkpoint
+   gensbi.recipes.pipeline._plain_scalar
    gensbi.recipes.pipeline._sample_concat_axis
    gensbi.recipes.pipeline._snapshot_state
+   gensbi.recipes.pipeline._uncommitted
    gensbi.recipes.pipeline._validate_chunk_size
    gensbi.recipes.pipeline._warn_if_not_fp32_master_weights
    gensbi.recipes.pipeline.ema_step
@@ -103,6 +106,342 @@ Module Contents
    ..
        !! processed by numpydoc !!
 
+   .. py:method:: _check_can_be_extended(extend_from, progress, target)
+
+      
+      Check that there is something left to train in an extension.
+
+      :param extend_from: The ``experiment_id`` of the training to extend.
+      :type extend_from: int
+      :param progress: Stored bookkeeping of its training checkpoint.
+      :type progress: dict
+      :param target: Number of weight updates at which this call ends the training.
+      :type target: int
+
+      :raises ValueError: If it stopped early or has reached ``target``.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _check_final_checkpoint_is_free(checkpoint_training)
+
+      
+      Check before the training that :meth:`save_model` can save its result.
+
+      :param checkpoint_training: Whether the training is saved and resumed.
+      :type checkpoint_training: bool
+
+      :raises ValueError: If there is a final checkpoint under this ``experiment_id`` and
+          ``checkpoint_training`` is on.
+
+      :Warns: **UserWarning** -- If there is one and ``checkpoint_training`` is off.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _check_resume_arguments(checkpoint_training, stop_at, extend_from, target)
+
+      
+      Check the arguments of a split training before anything is drawn or written.
+
+      :param checkpoint_training: Whether the training is saved and resumed.
+      :type checkpoint_training: bool
+      :param stop_at: Number of weight updates of a planned stop.
+      :type stop_at: int or None
+      :param extend_from: The ``experiment_id`` of the training to extend.
+      :type extend_from: int or None
+      :param target: Number of weight updates at which the training ends.
+      :type target: int
+
+      :raises ValueError: If ``stop_at`` or ``extend_from`` is given with the switch off, if
+          ``stop_at`` is outside ``(0, target)``, if ``extend_from`` is the
+          current ``experiment_id`` or a key of ``training_config``, if the
+          switch is on and ``checkpoint_dir`` is a URL, or if the switch is off
+          and this ``experiment_id`` has training checkpoints.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _checkpoint_dir()
+
+      
+      Absolute path of ``training_config["checkpoint_dir"]``.
+
+      orbax refuses a relative path, but only when it writes the weights. A
+      URL such as ``gs://bucket/run`` is not a path and stays as it is.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _checkpoint_every()
+
+      
+      Interval of the intermediate checkpoints, in weight updates.
+
+      :returns: ``training_config["checkpoint_every"]``, else its alias
+                ``"save_every"``, else 0 (no intermediate checkpoints).
+      :rtype: int
+
+      :raises ValueError: If both keys are set and differ.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _compare_with_checkpoint(state, progress, trains)
+
+      
+      Tell the user if this call is not the one that wrote the checkpoint.
+
+      :param state: State of the training, as loaded.
+      :type state: TrainState
+      :param progress: Stored bookkeeping of the training checkpoint.
+      :type progress: dict
+      :param trains: Whether this call trains at least one weight update.
+      :type trains: bool
+
+      :Warns: **UserWarning** -- If this call trains with other settings, or if settings were changed
+              for a finished training. In the last case the target and ``nsteps``
+              do not count.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _final_checkpoint_equals(folder, experiment_id, model)
+
+      
+      Whether a final checkpoint holds the current weights of ``model``.
+
+      :param folder: One of the folders of :meth:`_final_models`.
+      :type folder: str
+      :param experiment_id: Experiment identifier.
+      :type experiment_id: int
+      :param model: The model that belongs there.
+      :type model: nnx.Module
+
+      :returns: False also if the checkpoint cannot be read into the model or
+                compared with it. The state of random number generators does not
+                count.
+      :rtype: bool
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _final_models()
+
+      
+      The model that belongs into each folder of final checkpoints.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _find_intermediate_checkpoints()
+
+      
+      Find the ``wip`` checkpoints to use for the current ``experiment_id``.
+
+      :returns: * **subfolder** (*tuple of str*) -- Where they are inside ``wip`` and ``wip_ema``: in the folder of the
+                  ``experiment_id``, or, if there are none, directly in them, where
+                  earlier GenSBI versions wrote them. It is then empty.
+                * **steps** (*list of int*) -- The steps present in both, in increasing order; empty if there are
+                  none at all.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _find_training_chain(extend_from)
+
+      
+      The ``experiment_id`` whose training checkpoints this call loads.
+
+      :param extend_from: The ``experiment_id`` of the training to extend.
+      :type extend_from: int or None
+
+      :returns: The current ``experiment_id`` if it has training checkpoints, so that
+                an extension goes on after a kill, else ``extend_from``. None if the
+                training starts at step 0.
+      :rtype: int or None
+
+      :raises ValueError: If neither the current ``experiment_id`` nor ``extend_from`` has
+          training checkpoints.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _get_compared_config()
+
+      
+      The values of ``COMPARED_KEYS`` in use, JSON-serializable.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
    .. py:method:: _get_ema_optimizer()
 
       
@@ -110,6 +449,33 @@ Module Contents
       :returns: **ema_optimizer** -- The EMA optimizer instance.
       :rtype: ModelEMA
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _get_loader_state()
+
+      
+      Position of the training iterator in a JSON-serializable form.
+
+      :returns: None if the iterator has no position, or if it cannot be stored;
+                the latter gives a ``UserWarning``, once per pipeline.
+      :rtype: dict or None
 
 
 
@@ -184,6 +550,204 @@ Module Contents
           !! processed by numpydoc !!
 
 
+   .. py:method:: _get_progress(state)
+
+      
+      Bookkeeping of a training checkpoint, JSON-serializable.
+
+      :param state: State of the training.
+      :type state: TrainState
+
+      :returns: Everything in ``state`` that is not saved as an ``nnx.State``, and
+                what a later call compares: the training config and the fingerprint
+                of the validation batch.
+      :rtype: dict
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _get_validation_batch(keep)
+
+      
+      The fixed batch of the validations, placed on the mesh.
+
+      :param keep: Draw a batch only the first time and return the same one in later
+                   calls, as the stored ``min_val`` refers to it. If False, every call
+                   draws a new batch and none is kept.
+      :type keep: bool
+
+      :returns: The validation batch.
+      :rtype: pytree
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _has_training_checkpoint(experiment_id)
+
+      
+      Whether there is a training checkpoint of ``experiment_id``.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _init_train_state(rngs, target)
+
+      
+      Create the state of a training that starts at step 0.
+
+      :param rngs: Random number generators of the training; the validation key is
+                   drawn from them.
+      :type rngs: nnx.Rngs
+      :param target: Number of weight updates at which the training ends.
+      :type target: int
+
+      :returns: New optimizers, and with ``training_config["early_stopping"]`` on
+                the current weights as the best ones so far. ``min_val`` is not set:
+                it takes a validation batch.
+      :rtype: TrainState
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _load_train_state(state, extend_from = None)
+
+      
+      Continue from the newest readable training checkpoint, if there is one.
+
+      The model, the EMA model, the optimizers, ``state.rngs``, the fields of
+      ``state`` and the position of the training iterator are set in place.
+      Nothing on disk is changed.
+
+      If early stopping is on but was off in the checkpoint, the loaded weights
+      become the best ones so far, ``state.counter`` is 0 and ``state.min_val``
+      is None: the caller measures it, as at the start of a training.
+
+      :param state: Newly created state of the training.
+      :type state: TrainState
+      :param extend_from: Load the training of this ``experiment_id`` if the current one has no
+                          training checkpoint yet.
+      :type extend_from: int, optional
+
+      :returns: The stored bookkeeping and the newer steps of the current
+                ``experiment_id`` that could not be read; the caller moves these
+                aside before it writes a checkpoint. None if the training starts at
+                step 0 and nothing was changed.
+      :rtype: LoadedCheckpoint or None
+
+      :raises ValueError: If there are training checkpoints but none can be read, or one was
+          written in a newer format; or if the training of ``extend_from`` has
+          no checkpoint, stopped early or has reached ``state.target``.
+      :raises RuntimeError: If the training iterator is left in an unknown state.
+
+      :Warns: **UserWarning** -- If the validation batch is not the stored one, if the position of
+              the training iterator cannot be set, if an older checkpoint of
+              ``extend_from`` was loaded because newer ones cannot be read, or if
+              the current ``experiment_id`` has a training that did not start from
+              ``extend_from``.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _loader_has_position()
+
+      
+      Whether the training iterator can tell and change its position.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
    .. py:method:: _make_model(params)
       :abstractmethod:
 
@@ -191,6 +755,99 @@ Module Contents
       
       Create and return the model to be trained.
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _missing_final_checkpoints(experiment_id)
+
+      
+      The final checkpoints that do not exist under ``experiment_id``.
+
+      :param experiment_id: Experiment identifier.
+      :type experiment_id: int
+
+      :returns: The part of :meth:`_final_models` whose folders lack this id.
+      :rtype: dict of str to nnx.Module
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _move_damaged_aside(damaged, step)
+
+      
+      Move the training checkpoints that could not be read out of the way.
+
+      :param damaged: Their steps; nothing is done if there are none.
+      :type damaged: list of int
+      :param step: The step the training continues from.
+      :type step: int
+
+      :Warns: **UserWarning** -- If there are any, telling where they are and what to do with them.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _open_intermediate_managers()
+
+      
+      Open the managers of the ``wip`` checkpoints for a new training.
+
+      They write to ``wip/<experiment_id>`` and ``wip_ema/<experiment_id>``.
+      Checkpoints left there by an earlier attempt are removed: the training
+      starts again from step 0, and orbax would skip every save up to the
+      highest step in the folder, and rotate out the new ones first.
+
+      :returns: Those of the model and of the EMA model; the caller closes them.
+      :rtype: tuple of ocp.CheckpointManager
+
+      :raises ValueError: If one of the folders is a checkpoint of an earlier GenSBI version,
+          whose step equals the ``experiment_id``.
 
 
 
@@ -273,6 +930,39 @@ Module Contents
           !! processed by numpydoc !!
 
 
+   .. py:method:: _read_weights(folder, step, model)
+
+      
+      Read a checkpoint of weights, without changing the model.
+
+      :param folder: Folder that holds one checkpoint per step.
+      :type folder: str
+      :param step: The step, or the ``experiment_id`` of a final checkpoint.
+      :type step: int
+      :param model: Model of the structure, dtypes and placement to restore into.
+      :type model: nnx.Module
+
+      :returns: The restored state.
+      :rtype: nnx.State
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
    .. py:method:: _replicate(tree)
 
       
@@ -281,6 +971,36 @@ Module Contents
       Sampler extras (condition, node ids, masks) are not split over the
       batch; replicating them also moves arrays committed to a single
       device, which jit would otherwise reject next to mesh-placed inputs.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _report_ignored_extend_from(extend_from, extended_from)
+
+      
+      Tell that the current training goes on and ``extend_from`` has no effect.
+
+      :param extend_from: The argument of this call.
+      :type extend_from: int
+      :param extended_from: The ``experiment_id`` the current training was extended from.
+      :type extended_from: int or None
+
+      :Warns: **UserWarning** -- If they differ, so that this is not the training the user asked for.
 
 
 
@@ -336,6 +1056,66 @@ Module Contents
       :type best_state: nnx.State
       :param best_state_ema: Best EMA model state recorded during training.
       :type best_state_ema: nnx.State
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _restore_from_training_checkpoint(step)
+
+      
+      The part of :meth:`restore_intermediate` that reads ``training/``.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _resume(state, stop_at, extend_from)
+
+      
+      Load the training checkpoint into ``state``, and log where the run starts.
+
+      :param state: Newly created state of the training.
+      :type state: TrainState
+      :param stop_at: Number of weight updates of a planned stop.
+      :type stop_at: int or None
+      :param extend_from: The ``experiment_id`` of the training to extend.
+      :type extend_from: int or None
+
+      :returns: Result of :meth:`_load_train_state`; None if the training starts at
+                step 0.
+      :rtype: LoadedCheckpoint or None
+
+      :raises ValueError: If ``stop_at`` is below the step reached.
 
 
 
@@ -414,8 +1194,8 @@ Module Contents
       
       Save an intermediate (mid-training) model + EMA checkpoint.
 
-      Distinct from :meth:`save_model`: writes to the ``wip``/``wip_ema``
-      subdirectories (never the final-checkpoint path/step key) so a
+      Distinct from :meth:`save_model`: writes to ``wip/<experiment_id>`` and
+      ``wip_ema/<experiment_id>`` (never the final-checkpoint path/step key) so a
       wall-time kill mid-save can never corrupt or shadow the final
       checkpoint that eval restores. ``checkpoint_manager`` /
       ``checkpoint_manager_ema`` are long-lived managers (``max_to_keep``
@@ -427,10 +1207,101 @@ Module Contents
       orbax's ``should_save(step)`` says no -- e.g. ``step`` is not past
       the manager's last-seen step, which would otherwise silently no-op
       every save on a resubmission into a directory with leftover state
-      higher than the new run's steps. ``train()`` clears stale ``wip``
-      dirs up front specifically to keep this from happening; this is a
+      higher than the new run's steps. :meth:`_open_intermediate_managers`
+      clears them up front specifically to keep this from happening; this is a
       belt-and-braces check so a `False` return is never reported as a
       success.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _save_missing_final_checkpoint()
+
+      
+      Write the final checkpoint of a finished training if it is not there.
+
+      :Warns: **UserWarning** -- If only the model or only the EMA model is there and it is not that
+              of this training. Nothing is written then.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _save_train_state(state, manager)
+
+      
+      Write a training checkpoint at ``state.step``.
+
+      :param state: State of the training, at the end of a weight update.
+      :type state: TrainState
+      :param manager: Manager from
+                      :func:`gensbi.recipes.training_checkpoint.open_training_manager`.
+      :type manager: ocp.CheckpointManager
+
+      :raises RuntimeError: If the smoothed training loss is not finite, in which case nothing
+          is written, or if orbax skipped the save.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _set_loader_state(encoded)
+
+      
+      Move the training iterator to a stored position.
+
+      If that is not possible, the iterator stays where it was.
+
+      :param encoded: Result of :meth:`_get_loader_state`.
+      :type encoded: dict
+
+      :raises RuntimeError: If the position cannot be set and the previous one cannot be set
+          again, so that the iterator is in an unknown state.
+
+      :Warns: **UserWarning** -- If the position cannot be set.
 
 
 
@@ -514,6 +1385,30 @@ Module Contents
           !! processed by numpydoc !!
 
 
+   .. py:method:: _train_nodes(state)
+
+      
+      The live objects whose whole state a training checkpoint holds.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
    .. py:method:: _trim(out, nsamples, axis)
 
       
@@ -541,6 +1436,30 @@ Module Contents
           !! processed by numpydoc !!
 
 
+   .. py:method:: _val_error_ratio()
+
+      
+      Validation-loss ratio above which early stopping loses patience.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
    .. py:method:: _wrap_model()
       :abstractmethod:
 
@@ -548,6 +1467,34 @@ Module Contents
       
       Wrap the model for evaluation (either using JointWrapper or ConditionalWrapper).
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:method:: _write_final_checkpoints(models, experiment_id)
+
+      
+      Write final checkpoints that do not exist yet.
+
+      :param models: Result of :meth:`_missing_final_checkpoints`.
+      :type models: dict of str to nnx.Module
+      :param experiment_id: Experiment identifier.
+      :type experiment_id: int
 
 
 
@@ -903,22 +1850,40 @@ Module Contents
    .. py:method:: restore_intermediate(step=None)
 
       
-      Restore model and EMA model from an intermediate ``wip`` checkpoint.
+      Restore model and EMA model from an intermediate checkpoint.
 
-      Mirrors :meth:`restore_model` exactly (item template, dtype cast,
-      ``nnx.merge``) but targets the ``wip``/``wip_ema`` subdirectories
-      written by periodic ``training.save_every`` checkpoints, not the
-      final checkpoint. This is the recovery path after a wall-time kill:
-      the final checkpoint was never written, but the last intermediate
-      was.
+      An intermediate checkpoint is one written while training: the final
+      checkpoint of :meth:`save_model` is read by :meth:`restore_model`
+      instead. This is the way to the weights after a job was killed or
+      stopped before its end.
 
-      :param step: Intermediate checkpoint to restore, labelled by weight-update
-                   index. If None (default), restores the latest one found under
-                   ``wip``.
+      Only checkpoints of ``training_config["experiment_id"]`` are looked at.
+      If it has training checkpoints (``training/<experiment_id>``, written
+      with ``checkpoint_training``), their model and EMA weights are loaded.
+      Otherwise the weights in ``wip/<experiment_id>`` and
+      ``wip_ema/<experiment_id>``, written with ``checkpoint_every`` alone, are
+      read. If there are none either, those that earlier GenSBI versions wrote
+      directly into ``wip`` and ``wip_ema`` are read; these carry no
+      ``experiment_id``, which is printed. Nothing on disk is changed, and the
+      pipeline needs no data loaders.
+
+      :param step: Checkpoint to restore, by the number in its folder name. A training
+                   checkpoint is labelled with the number of weight updates completed;
+                   one in ``wip`` with the index of its weight update, counted from 0,
+                   which is one less (``checkpoint_every=100`` writes ``wip`` steps
+                   100, 200, ... after 101, 201, ... updates). If None (default), the
+                   newest one; of the training checkpoints, the newest that can be
+                   read.
       :type step: int, optional
 
       :returns: **step** -- The step that was actually restored (useful when ``step=None``).
       :rtype: int
+
+      :raises FileNotFoundError: If there is no intermediate checkpoint, or none at ``step`` in the
+          first of the three places that holds any. A step in only one of
+          ``wip`` and ``wip_ema`` does not count.
+      :raises ValueError: If there are training checkpoints but their weights cannot be read
+          into this model, or one was written in a newer format.
 
 
 
@@ -1058,8 +2023,15 @@ Module Contents
       
       Save model and EMA model checkpoints.
 
+      An existing checkpoint is never overwritten. The ids can be saved in any
+      order.
+
       :param experiment_id: Experiment identifier. If None, uses training_config value.
-      :type experiment_id: str, optional
+      :type experiment_id: int, optional
+
+      :Warns: **UserWarning** -- If ``checkpoint_dir`` or its ``ema`` folder already holds a
+              checkpoint with this id. Nothing is saved then, as a new model next
+              to an old EMA model would be a mixture of two trainings.
 
 
 
@@ -1079,7 +2051,7 @@ Module Contents
           !! processed by numpydoc !!
 
 
-   .. py:method:: train(rngs, nsteps = None, save_model=True)
+   .. py:method:: train(rngs, nsteps = None, save_model=True, *, checkpoint_training = None, stop_at = None, extend_from = None)
 
       
       Run the training loop for the model.
@@ -1091,14 +2063,88 @@ Module Contents
                      (default), uses ``training_config["nsteps"]``. The learning rate
                      schedule always follows ``training_config["nsteps"]``.
       :type nsteps: int, optional
-      :param save_model: Whether to save the model after training. Default is True.
+      :param save_model: Whether to save the model after training. Default is True. A planned
+                         stop never saves it, and an existing final checkpoint of this
+                         ``experiment_id`` is never overwritten. With ``checkpoint_training``,
+                         a call for a training that was already finished saves it only if it is
+                         missing. If only the model or only the EMA model is there, the other
+                         one is added if the weights are those of this training.
       :type save_model: bool, optional
+      :param checkpoint_training: Whether to save everything needed to continue the training under
+                                  ``<checkpoint_dir>/training/<experiment_id>``, and to continue from
+                                  the newest checkpoint there: every
+                                  ``training_config["checkpoint_every"]`` weight updates, at a planned
+                                  stop and at the end. If the newest one cannot be read, the training
+                                  continues from the one before it, and the unreadable one is moved to
+                                  ``<checkpoint_dir>/training_damaged/<experiment_id>``.
+                                  The random keys of a resumed training are the stored ones, not those
+                                  of ``rngs``. If None (default), uses
+                                  ``training_config["checkpoint_training"]``, which is False if absent.
 
-      :returns: * **loss_array** (*list*) -- List of training losses.
-                * **val_loss_array** (*list*) -- List of validation losses.
+                                  A training that stopped early or has reached ``nsteps`` of this call
+                                  is finished and is not trained again: its weights are loaded and its
+                                  history returned. A new ``experiment_id`` starts a new training, from
+                                  the weights the pipeline holds; see ``extend_from`` to train an
+                                  existing one further.
+      :type checkpoint_training: bool, optional
+      :param stop_at: Stop after this many weight updates in total, counting those of
+                      earlier calls, and leave the pipeline ready for sampling. A later
+                      call continues the training. Needs ``checkpoint_training``.
+      :type stop_at: int, optional
+      :param extend_from: Continue the training of this other ``experiment_id`` as that of the
+                          current one: from its newest readable training checkpoint, with the
+                          new checkpoints and the final one saved under the current
+                          ``experiment_id``. The checkpoints of the other one are not changed.
+                          It may be unfinished, but it must not have stopped early or reached
+                          ``nsteps`` of this call. Ignored if the current ``experiment_id``
+                          already has training checkpoints, so that the same call can be
+                          repeated after a kill. With ``stop_at`` equal to the step the other
+                          one has reached, nothing is trained or written. Needs
+                          ``checkpoint_training``.
+      :type extend_from: int, optional
+
+      :returns: * **loss_array** (*list*) -- List of training losses, from the start of the training. They are
+                  Python floats with ``checkpoint_training``.
+                * **val_loss_array** (*list*) -- List of validation losses, as ``loss_array``.
 
       :raises ValueError: If the pipeline was built without data loaders
-          (``train_dataset=None`` or ``val_dataset=None``).
+          (``train_dataset=None`` or ``val_dataset=None``); if
+          ``checkpoint_every`` and ``save_every`` are both set and differ; if
+          ``checkpoint_dir`` is a URL and ``checkpoint_training`` is on; if
+          ``stop_at`` is given without ``checkpoint_training``, is not between
+          0 and the number of weight updates, or is below the step reached; if
+          ``extend_from`` is a key of ``training_config``, or is given without
+          ``checkpoint_training``, is the
+          current ``experiment_id``, or names a training that has no training
+          checkpoint, stopped early or has reached ``nsteps``; if
+          ``checkpoint_training`` is off and this ``experiment_id`` has
+          training checkpoints; if none of the training checkpoints can be
+          read, or one was written in a newer format; if, with
+          ``checkpoint_training`` and ``save_model``, weight updates remain and
+          there is a final checkpoint under this ``experiment_id``; or if the
+          folder of the ``wip`` checkpoints of this ``experiment_id`` is itself
+          a checkpoint, written by an earlier GenSBI version.
+      :raises RuntimeError: If the training loss is not finite when a training checkpoint is
+          due, if orbax skipped the checkpoint, or if a failed attempt to set
+          the position of the training iterator cannot be undone.
+
+      :Warns: **UserWarning** -- If ``save_model`` is on, ``checkpoint_training`` is off and there is a
+              final checkpoint under this ``experiment_id``: before the training,
+              and at its end, when the new model is not saved. With
+              ``checkpoint_training``, if a finished training finds only the model
+              or only the EMA model there, with other weights.
+
+              With ``checkpoint_training``, if weight updates remain and a training
+              checkpoint that could not be read was moved aside, or was passed over
+              in the training of ``extend_from``; if the current ``experiment_id``
+              has a training that did not start from ``extend_from``; if the validation batch is not the
+              one of the checkpoint; if the position of the training iterator
+              cannot be stored or set; if weight updates remain and the number of
+              them or one of the settings in
+              :data:`gensbi.recipes.training_checkpoint.COMPARED_KEYS` differs
+              from the checkpoint; or if one of these settings other than
+              ``nsteps`` was changed for a finished training, where it has no
+              effect.
 
 
 
@@ -1142,6 +2188,21 @@ Module Contents
 
       ..
           !! processed by numpydoc !!
+
+
+   .. py:attribute:: _val_batch
+      :value: None
+
+
+
+   .. py:attribute:: _val_fingerprint
+      :value: None
+
+
+
+   .. py:attribute:: _warned_loader_state
+      :value: False
+
 
 
    .. py:attribute:: ch_cond
@@ -1205,6 +2266,11 @@ Module Contents
 
 
    .. py:attribute:: train_dataset_iter
+      :value: None
+
+
+
+   .. py:attribute:: train_state
       :value: None
 
 
@@ -1360,6 +2426,54 @@ Module Contents
    ..
        !! processed by numpydoc !!
 
+.. py:function:: _is_weights_checkpoint(folder)
+
+   
+   Whether ``folder`` is itself a checkpoint of :class:`AbstractPipeline` weights.
+
+   Tells a step folder from the folder of an ``experiment_id``, which holds
+   step folders: both are named by a number. ``folder`` may be a URL.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+.. py:function:: _plain_scalar(value)
+
+   
+   ``value``, or the Python scalar if it is a NumPy or JAX one (for JSON).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
 .. py:function:: _sample_concat_axis(sampler_kwargs)
 
    
@@ -1404,6 +2518,31 @@ Module Contents
    :returns: State that later in-place updates of ``module`` leave unchanged. The
              arrays themselves are immutable and are shared, not copied.
    :rtype: nnx.State
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+.. py:function:: _uncommitted(leaf)
+
+   
+   Copy of an array that is not tied to a device.
+
+   A restored array is committed to one device, and jit rejects it next to
+   arrays placed on a mesh; a newly created one is not.
 
 
 

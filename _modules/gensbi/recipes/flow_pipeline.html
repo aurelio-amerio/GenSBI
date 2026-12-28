@@ -1005,7 +1005,8 @@ window.runMermaid = runMermaid;</script>
 
 <div class="viewcode-block" id="ConditionalFlowPipeline.train">
 <a class="viewcode-back" href="../../../api/gensbi/recipes/index.html#gensbi.recipes.flow_pipeline.ConditionalFlowPipeline.train">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">train</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">rngs</span><span class="p">,</span> <span class="n">nsteps</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">save_model</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">train</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">rngs</span><span class="p">,</span> <span class="n">nsteps</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">save_model</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span>
+              <span class="n">checkpoint_training</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">stop_at</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">extend_from</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Train the flow model, warning if standardization was skipped.</span>
 
 <span class="sd">        Delegates to :meth:`AbstractPipeline.train` after checking that</span>
@@ -1023,7 +1024,22 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">            ``training_config["nsteps"]``.</span>
 <span class="sd">        save_model : bool, optional</span>
 <span class="sd">            If ``True`` (default), serialise the model to disk after</span>
-<span class="sd">            training.</span>
+<span class="sd">            training.  A planned stop never saves it, and an existing final</span>
+<span class="sd">            checkpoint of this ``experiment_id`` is never overwritten.</span>
+<span class="sd">        checkpoint_training : bool or None, optional</span>
+<span class="sd">            Whether to save everything needed to continue the training under</span>
+<span class="sd">            ``&lt;checkpoint_dir&gt;/training/&lt;experiment_id&gt;``, and to continue from</span>
+<span class="sd">            the newest checkpoint there.  If ``None`` (default), taken from</span>
+<span class="sd">            ``training_config["checkpoint_training"]``.</span>
+<span class="sd">        stop_at : int or None, optional</span>
+<span class="sd">            Stop after this many weight updates in total, counting those of</span>
+<span class="sd">            earlier calls; a later call continues the training.  Needs</span>
+<span class="sd">            ``checkpoint_training``.  Default is ``None``.</span>
+<span class="sd">        extend_from : int or None, optional</span>
+<span class="sd">            Continue the training of this other ``experiment_id`` as that of</span>
+<span class="sd">            the current one, which gets its own checkpoints.  Ignored if the</span>
+<span class="sd">            current one already has training checkpoints.  Needs</span>
+<span class="sd">            ``checkpoint_training``.  Default is ``None``.</span>
 
 <span class="sd">        Returns</span>
 <span class="sd">        -------</span>
@@ -1031,15 +1047,37 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">            Per-step training losses.</span>
 <span class="sd">        val_loss_array : list</span>
 <span class="sd">            Validation losses recorded at each validation checkpoint.</span>
+
+<span class="sd">        Raises</span>
+<span class="sd">        ------</span>
+<span class="sd">        ValueError, RuntimeError</span>
+<span class="sd">            As :meth:`AbstractPipeline.train`, for example if an existing final</span>
+<span class="sd">            checkpoint would keep the new one from being written, or if the</span>
+<span class="sd">            training of ``extend_from`` has already reached ``nsteps``.</span>
+
+<span class="sd">        Warns</span>
+<span class="sd">        -----</span>
+<span class="sd">        UserWarning</span>
+<span class="sd">            If :meth:`fit_standardization` was not called, and as</span>
+<span class="sd">            :meth:`AbstractPipeline.train`, for example if settings differ from</span>
+<span class="sd">            those of the training checkpoint.</span>
 <span class="sd">        """</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_standardized</span><span class="p">:</span>
             <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
                 <span class="s2">"fit_standardization() was not called before train(); the "</span>
-                <span class="s2">"Standardize bijection stays at identity. Call "</span>
+                <span class="s2">"Standardize bijection stays at identity, unless a training "</span>
+                <span class="s2">"checkpoint supplies stored statistics. Call "</span>
                 <span class="s2">"pipeline.fit_standardization(theta_train) first if you want "</span>
                 <span class="s2">"input standardization."</span><span class="p">,</span>
                 <span class="ne">UserWarning</span><span class="p">,</span> <span class="n">stacklevel</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
-        <span class="k">return</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">train</span><span class="p">(</span><span class="n">rngs</span><span class="p">,</span> <span class="n">nsteps</span><span class="o">=</span><span class="n">nsteps</span><span class="p">,</span> <span class="n">save_model</span><span class="o">=</span><span class="n">save_model</span><span class="p">)</span></div>
+        <span class="k">return</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">train</span><span class="p">(</span>
+            <span class="n">rngs</span><span class="p">,</span>
+            <span class="n">nsteps</span><span class="o">=</span><span class="n">nsteps</span><span class="p">,</span>
+            <span class="n">save_model</span><span class="o">=</span><span class="n">save_model</span><span class="p">,</span>
+            <span class="n">checkpoint_training</span><span class="o">=</span><span class="n">checkpoint_training</span><span class="p">,</span>
+            <span class="n">stop_at</span><span class="o">=</span><span class="n">stop_at</span><span class="p">,</span>
+            <span class="n">extend_from</span><span class="o">=</span><span class="n">extend_from</span><span class="p">,</span>
+        <span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="ConditionalFlowPipeline.get_sampler">

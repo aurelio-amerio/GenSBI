@@ -1,0 +1,1458 @@
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="../../../" >
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>gensbi.recipes.training_checkpoint &#8212; GenSBI  documentation</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  
+  <link href="../../../_static/styles/theme.css?digest=366ec14ee10bffa6bf17" rel=stylesheet>
+<link href="../../../_static/styles/pydata-sphinx-theme.css?digest=366ec14ee10bffa6bf17" rel=stylesheet>
+
+    <link rel="stylesheet" type="text/css" href="../../../_static/pygments.css?v=03e43079" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/graphviz.css?v=4ae1632d" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/mystnb.11b39860a7a0cbfd473a3ad8a317855267ff0bd372690045ca344a6b62be495e.css" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/togglebutton.css?v=9c3e77be" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/custom.css?v=3a97f689" />
+  
+  
+  <script defer src="../../../_static/scripts/fontawesome.js?digest=366ec14ee10bffa6bf17"></script>
+  
+  <link rel=preload as=script href="../../../_static/scripts/bootstrap.js?digest=366ec14ee10bffa6bf17">
+<link rel=preload as=script href="../../../_static/scripts/pydata-sphinx-theme.js?digest=366ec14ee10bffa6bf17">
+
+    <script src="../../../_static/documentation_options.js?v=5929fcd5"></script>
+    <script src="../../../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../../../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../../../_static/copybutton.js?v=18a8d5f5"></script>
+    <script>let toggleHintShow = 'Click to show';</script>
+    <script>let toggleHintHide = 'Click to hide';</script>
+    <script>let toggleOpenOnPrint = 'true';</script>
+    <script src="../../../_static/togglebutton.js?v=b8b12719"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../_static/design-tabs.js?v=fcb327ea"></script>
+    <script>var togglebuttonSelector = '.toggle, .admonition.dropdown';</script>
+    <script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.esm.min.mjs";
+
+
+
+
+
+const initStyles = () => {
+    const defaultStyle = document.createElement('style');
+    defaultStyle.textContent = "pre.mermaid {\n    /* Same as .mermaid-container > pre */\n    display: block;\n    width: 100%;\n}\n\npre.mermaid > svg {\n    /* Same as .mermaid-container > pre > svg */\n    height: 500px;\n    width: 100%;\n    max-width: 100% !important;\n}";
+    document.head.appendChild(defaultStyle);
+
+    const fullscreenStyle = document.createElement('style');
+    fullscreenStyle.textContent = ".mermaid-container {\n    position: relative;\n    display: flex;\n    flex-direction: row;\n    width: 100%;\n}\n\n.mermaid-container > pre {\n    display: block;\n    width: 100%;\n}\n\n.mermaid-container > pre > svg {\n    height: 500px;\n    width: 100%;\n    max-width: 100% !important;\n}\n\n.mermaid-fullscreen-btn {\n    position: absolute;\n    width: 28px;\n    height: 28px;\n    background: rgba(255, 255, 255, 0.95);\n    border: 1px solid rgba(0, 0, 0, 0.3);\n    border-radius: 4px;\n    cursor: pointer;\n    display: flex;\n    align-items: center;\n    justify-content: center;\n    transition: all 0.2s;\n    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);\n    font-size: 14px;\n    line-height: 1;\n    padding: 0;\n    color: #333;\n}\n\n.mermaid-fullscreen-btn:hover {\n    opacity: 100% !important;\n    background: rgba(255, 255, 255, 1);\n    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);\n    transform: scale(1.1);\n}\n\n.mermaid-fullscreen-btn.dark-theme {\n    background: rgba(50, 50, 50, 0.95);\n    border: 1px solid rgba(255, 255, 255, 0.3);\n    color: #e0e0e0;\n}\n\n.mermaid-fullscreen-btn.dark-theme:hover {\n    background: rgba(60, 60, 60, 1);\n    box-shadow: 0 3px 10px rgba(255, 255, 255, 0.2);\n}\n\n.mermaid-fullscreen-modal {\n    display: none;\n    position: fixed !important;\n    top: 0 !important;\n    left: 0 !important;\n    width: 95vw;\n    height: 100vh;\n    background: rgba(255, 255, 255, 0.98);\n    z-index: 9999;\n    padding: 20px;\n    overflow: auto;\n}\n\n.mermaid-fullscreen-modal.dark-theme {\n    background: rgba(0, 0, 0, 0.98);\n}\n\n.mermaid-fullscreen-modal.active {\n    display: flex;\n    align-items: center;\n    justify-content: center;\n}\n\n.mermaid-container-fullscreen {\n    position: relative;\n    width: 95vw;\n    height: 90vh;\n    max-width: 95vw;\n    max-height: 90vh;\n    background: white;\n    border-radius: 8px;\n    padding: 20px;\n    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);\n    overflow: auto;\n    display: flex;\n    align-items: center;\n    justify-content: center;\n}\n\n.mermaid-container-fullscreen.dark-theme {\n    background: #1a1a1a;\n    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.8);\n}\n\n.mermaid-container-fullscreen pre.mermaid {\n    width: 100%;\n    height: 100%;\n    display: flex;\n    align-items: center;\n    justify-content: center;\n}\n\n.mermaid-container-fullscreen .mermaid svg {\n    height: 100% !important;\n    width: 100% !important;\n    cursor: grab;\n}\n\n.mermaid-fullscreen-close {\n    position: fixed !important;\n    top: 20px !important;\n    right: 20px !important;\n    width: 40px;\n    height: 40px;\n    background: rgba(255, 255, 255, 0.95);\n    border: 1px solid rgba(0, 0, 0, 0.2);\n    border-radius: 50%;\n    cursor: pointer;\n    z-index: 10000;\n    display: flex;\n    align-items: center;\n    justify-content: center;\n    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);\n    transition: all 0.2s;\n    font-size: 24px;\n    line-height: 1;\n    color: #333;\n}\n\n.mermaid-fullscreen-close:hover {\n    background: white;\n    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);\n    transform: scale(1.1);\n}\n\n.mermaid-fullscreen-close.dark-theme {\n    background: rgba(50, 50, 50, 0.95);\n    border: 1px solid rgba(255, 255, 255, 0.2);\n    color: #e0e0e0;\n}\n\n.mermaid-fullscreen-close.dark-theme:hover {\n    background: rgba(60, 60, 60, 1);\n    box-shadow: 0 6px 16px rgba(255, 255, 255, 0.2);\n}\n\n.mermaid-fullscreen-modal .mermaid-fullscreen-btn {\n    display: none !important;\n}";
+    document.head.appendChild(fullscreenStyle);
+}
+
+// Detect if page has dark background
+const isDarkTheme = () => {
+    // We use a set of heuristics:
+    // 1. Check for common dark mode classes or attributes
+    // 2. Check computed background color brightness
+    if (document.documentElement.classList.contains('dark') ||
+        document.documentElement.getAttribute('data-theme') === 'dark' ||
+        document.body.classList.contains('dark') ||
+        document.body.getAttribute('data-theme') === 'dark') {
+        // console.log("Dark theme detected via class/attribute");
+        return true;
+    }
+    if (document.documentElement.classList.contains('light') ||
+        document.documentElement.getAttribute('data-theme') === 'light' ||
+        document.body.classList.contains('light') ||
+        document.body.getAttribute('data-theme') === 'light') {
+        // console.log("Light theme detected via class/attribute");
+        return false;
+    }
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        // console.log("Dark theme detected via prefers-color-scheme");
+        return true;
+    }
+    const bgColor = window.getComputedStyle(document.body).backgroundColor;
+    const match = bgColor.match(/rgb\((\d+),\s*(\d+),\s*(\d+)/);
+    if (match) {
+        const r = parseInt(match[1]);
+        const g = parseInt(match[2]);
+        const b = parseInt(match[3]);
+        const brightness = (r * 299 + g * 587 + b * 114) / 1000;
+        // console.log("Background color brightness:", brightness);
+        return brightness < 128;
+    }
+    // console.log("No dark or light theme detected, defaulting to light theme");
+    return false;
+};
+
+let darkTheme = isDarkTheme();
+let modal = null;
+let modalContent = null;
+let previousScrollOffset = [window.scrollX, window.scrollY];
+let _lazyObserver = null;
+let _renderQueue = Promise.resolve();
+let closeModal = () => {};
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && modal?.classList.contains('active')) {
+        closeModal();
+    }
+});
+
+// Apply d3 zoom to each SVG. Idempotent: an SVG already wrapped is skipped,
+// so this is safe to call both for the initial batch and for diagrams that
+// render lazily once they become visible.
+const addZoomToSvgs = (svgs) => {
+    svgs.each(function() {
+        if (this.getAttribute('data-zoom-applied') === 'true') return;
+        var svg = d3.select(this);
+        svg.html("<g class='wrapper'>" + svg.html() + "</g>");
+        var inner = svg.select("g");
+        var zoom = d3.zoom().on("zoom", function(event) {
+            inner.attr("transform", event.transform);
+        });
+        svg.call(zoom);
+        this.setAttribute('data-zoom-applied', 'true');
+    });
+};
+
+const runMermaid = async (rerun) => {
+    console.log("Running mermaid diagrams, rerun =", rerun);
+    // clear all existing mermaid charts
+    let all_mermaids = document.querySelectorAll(".mermaid");
+
+    if (rerun) {
+        // Disconnect any previous lazy rendering observer
+        if (_lazyObserver) {
+            _lazyObserver.disconnect();
+            _lazyObserver = null;
+        }
+
+        all_mermaids.forEach((el) => {
+            el.removeAttribute('data-mermaid-deferred');
+            el.removeAttribute('data-mermaid-render-failed');
+            if(!el.hasAttribute("data-original-code")) {
+                // store original code
+                // console.log(`Storing original code for first run: `, el.innerHTML);
+                el.setAttribute('data-original-code', el.innerHTML);
+            }
+            if(el.getAttribute("data-processed") === "true") {
+                // remove and restore original
+                el.removeAttribute("data-processed");
+                // console.log(`Restoring original code for re-run: `, el.getAttribute('data-original-code'));
+                el.innerHTML = el.getAttribute('data-original-code');
+            } else {
+                // store original code
+                // console.log(`Storing original code for re-run: `, el.innerHTML);
+                el.setAttribute('data-original-code', el.innerHTML);
+            }
+        });
+
+        // Separate visible and hidden elements. Mermaid's layout engine measures
+        // text dimensions via the DOM, which fails for elements hidden by a parent
+        // (e.g., Reveal.js non-active slides, sphinx-design unopened tabs),
+        // producing broken SVGs. Render visible elements now, defer hidden ones.
+        const visible = [];
+        const hidden = [];
+        all_mermaids.forEach((el) => {
+            // offsetParent is null for display:none ancestors.
+            // getClientRects().length > 0 catches position:fixed elements
+            // (which also have null offsetParent but are still visible).
+            if (el.offsetParent !== null || el.getClientRects().length > 0) {
+                visible.push(el);
+            } else {
+                hidden.push(el);
+                el.setAttribute('data-mermaid-deferred', 'true');
+            }
+        });
+
+        if (visible.length > 0) {
+            try {
+                await mermaid.run({ nodes: visible });
+            } catch (e) {
+                console.error("Mermaid rendering failed:", e);
+            }
+        }
+
+        // Lazily render hidden elements when they become visible.
+        // Uses a promise chain (_renderQueue) to serialize rendering,
+        // since IntersectionObserver may report multiple entries at once
+        // and mermaid.run() is not safe to call concurrently.
+        if (hidden.length > 0) {
+            if (typeof IntersectionObserver === 'undefined') {
+                console.warn("IntersectionObserver not available; hidden mermaid diagrams will not render.");
+            } else {
+                _renderQueue = Promise.resolve();
+                _lazyObserver = new IntersectionObserver((entries) => {
+                    for (const entry of entries) {
+                        if (entry.isIntersecting && entry.target.getAttribute("data-processed") !== "true") {
+                            _lazyObserver.unobserve(entry.target);
+                            const el = entry.target;
+                            _renderQueue = _renderQueue.then(async () => {
+                                try {
+                                    await mermaid.run({ nodes: [el] });
+                                    el.removeAttribute('data-mermaid-deferred');
+                                    // Apply zoom to the now-rendered diagram, matching
+                                    // the decoration visible diagrams receive.
+                                    if (false) {
+                                        addZoomToSvgs(d3.selectAll("").select(function() {
+                                            return this.querySelector("svg");
+                                        }));
+                                    }
+                                } catch (e) {
+                                    console.error("Mermaid deferred rendering failed:", e);
+                                    el.removeAttribute('data-mermaid-deferred');
+                                    el.setAttribute('data-mermaid-render-failed', 'true');
+                                }
+                            });
+                        }
+                    }
+                });
+                hidden.forEach((el) => _lazyObserver.observe(el));
+            }
+        }
+    }
+
+    all_mermaids = document.querySelectorAll(".mermaid");
+    // Exclude deferred (hidden) and render-failed elements from completion checks
+    const mermaids_active = document.querySelectorAll(".mermaid:not([data-mermaid-deferred]):not([data-mermaid-render-failed])");
+    const mermaids_processed = document.querySelectorAll(".mermaid:not([data-mermaid-deferred]):not([data-mermaid-render-failed])[data-processed='true']");
+
+    if (false) {
+        const mermaids_to_add_zoom = 0 === -1 ? mermaids_active.length : 0;
+        if(mermaids_to_add_zoom > 0) {
+            var svgs = d3.selectAll("").select(function() {
+                return this.querySelector("svg");
+            });
+            // Wait until every active (visible) diagram has rendered. Deferred
+            // diagrams are excluded, so a fixed d3_node_count that counts a
+            // hidden diagram no longer loops forever waiting for its SVG.
+            if(mermaids_active.length !== mermaids_processed.length) {
+                setTimeout(() => runMermaid(false), 200);
+                return;
+            }
+            addZoomToSvgs(svgs);
+        }
+    } else if(mermaids_active.length !== mermaids_processed.length) {
+        // Wait for mermaid to process all diagrams
+        setTimeout(() => runMermaid(false), 200);
+        return;
+    }
+
+    // Stop here if not adding fullscreen capability
+    if (!true) return;
+
+    if (modal !== null ) {
+        // Destroy existing modal
+        modal.remove();
+        modal = null;
+        modalContent = null;
+    }
+
+    modal = document.createElement('div');
+    modal.className = 'mermaid-fullscreen-modal' + (darkTheme ? ' dark-theme' : '');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', 'Fullscreen diagram viewer');
+    modal.innerHTML = `
+        <button class="mermaid-fullscreen-close${darkTheme ? ' dark-theme' : ''}" aria-label="Close fullscreen">✕</button>
+        <div class="mermaid-container-fullscreen${darkTheme ? ' dark-theme' : ''}"></div>
+    `;
+    document.body.appendChild(modal);
+
+    modalContent = modal.querySelector('.mermaid-container-fullscreen');
+    const closeBtn = modal.querySelector('.mermaid-fullscreen-close');
+
+    closeModal = () => {
+        modal.classList.remove('active');
+        modalContent.innerHTML = '';
+        document.body.style.overflow = ''
+        window.scrollTo({left: previousScrollOffset[0], top: previousScrollOffset[1], behavior: 'instant'});
+    };
+
+    closeBtn.addEventListener('click', closeModal);
+    modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeModal();
+    });
+    document.querySelectorAll('.mermaid').forEach((mermaidDiv) => {
+        if (mermaidDiv.parentNode.classList.contains('mermaid-container') ||
+            mermaidDiv.closest('.mermaid-fullscreen-modal')) {
+            // Already processed, adjust button class if needed
+            const existingBtn = mermaidDiv.parentNode.querySelector('.mermaid-fullscreen-btn');
+            if (existingBtn) {
+                existingBtn.className = 'mermaid-fullscreen-btn' + (darkTheme ? ' dark-theme' : '');
+            }
+            return;
+        }
+
+        const container = document.createElement('div');
+        container.className = 'mermaid-container';
+        mermaidDiv.parentNode.insertBefore(container, mermaidDiv);
+        container.appendChild(mermaidDiv);
+
+        const fullscreenBtn = document.createElement('button');
+        fullscreenBtn.className = 'mermaid-fullscreen-btn' + (darkTheme ? ' dark-theme' : '');
+        fullscreenBtn.setAttribute('aria-label', 'View diagram in fullscreen');
+        fullscreenBtn.textContent = "\u26f6";
+        fullscreenBtn.style.opacity = "50%";
+
+        // Calculate dynamic position based on diagram's margin and padding
+        const diagramStyle = window.getComputedStyle(mermaidDiv);
+        const marginTop = parseFloat(diagramStyle.marginTop) || 0;
+        const marginRight = parseFloat(diagramStyle.marginRight) || 0;
+        const paddingTop = parseFloat(diagramStyle.paddingTop) || 0;
+        const paddingRight = parseFloat(diagramStyle.paddingRight) || 0;
+        fullscreenBtn.style.top = `${marginTop + paddingTop + 4}px`;
+        fullscreenBtn.style.right = `${marginRight + paddingRight + 4}px`;
+
+        fullscreenBtn.addEventListener('click', () => {
+            previousScrollOffset = [window.scrollX, window.scrollY];
+            const clone = mermaidDiv.cloneNode(true);
+            modalContent.innerHTML = '';
+            modalContent.appendChild(clone);
+
+            const svg = clone.querySelector('svg');
+            if (svg) {
+                svg.removeAttribute('width');
+                svg.removeAttribute('height');
+                svg.style.width = '100%';
+                svg.style.height = 'auto';
+                svg.style.maxWidth = '100%';
+                svg.style.display = 'block';
+
+                if (false) {
+                    setTimeout(() => {
+                        const g = svg.querySelector('g');
+                        if (g) {
+                            var svgD3 = d3.select(svg);
+                            svgD3.html("<g class='wrapper'>" + svgD3.html() + "</g>");
+                            var inner = svgD3.select("g");
+                            var zoom = d3.zoom().on("zoom", function(event) {
+                                inner.attr("transform", event.transform);
+                            });
+                            svgD3.call(zoom);
+                        }
+                    }, 100);
+                }
+            }
+
+            modal.classList.add('active');
+            document.body.style.overflow = 'hidden';
+        });
+        container.appendChild(fullscreenBtn);
+    });
+};
+
+
+
+const load = async () => {
+    initStyles();
+
+
+    await runMermaid(true);
+
+    const reRunIfThemeChanges = async () => {
+        const newDarkTheme = isDarkTheme();
+        if (newDarkTheme !== darkTheme) {
+            darkTheme = newDarkTheme;
+            console.log("Theme change detected, re-running mermaid with", darkTheme ? "dark" : "default", "theme");
+            await mermaid.initialize(
+                {...{"startOnLoad": false},
+                ...{ darkMode: darkTheme, theme: darkTheme ? "dark" : "default" },
+                }
+            );
+            await runMermaid(true);
+        }
+    };
+
+    // Update theme classes when theme changes
+    const themeObserver = new MutationObserver(reRunIfThemeChanges);
+    themeObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme']
+    });
+    themeObserver.observe(document.body, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme']
+    });
+};
+
+
+
+
+
+console.log("Initializing mermaid with", darkTheme ? "dark" : "default", "theme");
+mermaid.initialize(
+    {...{"startOnLoad": false},
+    ...{ darkMode: darkTheme, theme: darkTheme ? "dark" : "default" },
+    }
+);
+
+window.addEventListener("load", load);
+window.runMermaid = runMermaid;</script>
+    <script>DOCUMENTATION_OPTIONS.pagename = '_modules/gensbi/recipes/training_checkpoint';</script>
+    <script>DOCUMENTATION_OPTIONS.search_as_you_type = true;</script>
+    <link rel="icon" href="../../../_static/logo-square-small.png"/>
+    <link rel="index" title="Index" href="../../../genindex.html" />
+    <link rel="search" title="Search" href="../../../search.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light dark"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="" />
+  
+    
+    <script src="../../../_static/searchtools.js"></script>
+    <script src="../../../_static/language_data.js"></script>
+    <script src="../../../searchindex.js"></script>
+  
+  </head>
+  <body data-default-mode="">
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+  
+  
+  
+  
+  
+  <dialog id="pst-search-dialog" tabindex="-1">
+    
+<form class="bd-search d-flex align-items-center"
+      action="../../../search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search the docs ..."
+         aria-label="Search the docs ..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut" aria-hidden="true"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header id="pst-header" class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+<div class="bd-header__inner bd-page-width">
+  <button type="button" class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation" aria-expanded="false" aria-controls="pst-primary-sidebar-modal">
+    <span class="fa-solid fa-bars"></span>
+  </button>
+  
+  
+  <div class=" navbar-header-items__start">
+    
+      <div class="navbar-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="../../../index.html">
+  
+  
+  
+  
+  
+    
+    
+      
+    
+    
+    <img src="../../../_static/logo-square-small.png" class="logo__image only-light" alt="GenSBI  documentation - Home"/>
+    <img src="../../../_static/logo-square-small.png" class="logo__image only-dark pst-js-only" alt="GenSBI  documentation - Home"/>
+  
+  
+</a></div>
+    
+  </div>
+  
+  <div class=" navbar-header-items">
+    
+    <div class="me-auto navbar-header-items__center">
+      
+        <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../../documentation/index.html">
+    Get Started!
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../../examples.html">
+    Examples
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../../references.html">
+    References
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../../api/index.html">
+    API Reference
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+      
+    </div>
+    
+    
+    <div class="navbar-header-items__end">
+      
+        <div class="navbar-item navbar-persistent--container">
+          
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-keyshortcuts="Control+K" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut" aria-hidden="true"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+        </div>
+      
+      
+        <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+      
+        <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/aurelio-amerio/GenSBI" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+      
+    </div>
+    
+  </div>
+  
+  
+    <div class="navbar-persistent--mobile">
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-keyshortcuts="Control+K" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut" aria-hidden="true"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+    </div>
+  
+
+  
+</div>
+
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+        
+      
+      <dialog id="pst-primary-sidebar-modal" tabindex="-1"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar hide-on-wide">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+      <div class="sidebar-header-items__center">
+        
+          
+          
+            <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../../documentation/index.html">
+    Get Started!
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../../examples.html">
+    Examples
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../../references.html">
+    References
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../../api/index.html">
+    API Reference
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+          
+        
+      </div>
+    
+    
+    
+      <div class="sidebar-header-items__end">
+        
+          <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+        
+          <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/aurelio-amerio/GenSBI" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+        
+      </div>
+    
+  </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item">
+
+<nav aria-label="Breadcrumb" class="d-print-none">
+  <ul class="bd-breadcrumbs">
+    
+    <li class="breadcrumb-item breadcrumb-home">
+      <a href="../../../index.html" class="nav-link" aria-label="Home">
+        <i class="fa-solid fa-house"></i>
+      </a>
+    </li>
+    
+    <li class="breadcrumb-item"><a href="../../index.html" class="nav-link">Module code</a></li>
+    
+    
+    <li class="breadcrumb-item"><a href="../../gensbi.html" class="nav-link">gensbi</a></li>
+    
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">gensbi.recipes.training_checkpoint</span></li>
+  </ul>
+</nav>
+</div>
+      
+    </div>
+  
+  
+</div>
+</div>
+              
+              
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <h1>Source code for gensbi.recipes.training_checkpoint</h1><div class="highlight"><pre>
+<span></span><span class="sd">"""</span>
+<span class="sd">Training checkpoints: everything needed to continue a training.</span>
+
+<span class="sd">The training of every ``experiment_id`` has its own chain of checkpoints, one</span>
+<span class="sd">orbax checkpoint per step under ``&lt;checkpoint_dir&gt;/training/&lt;experiment_id&gt;/``.</span>
+<span class="sd">Each holds a set of named ``nnx.State`` items and a JSON ``progress`` dictionary.</span>
+<span class="sd">Since it is written in one atomic operation, its parts cannot belong to different</span>
+<span class="sd">steps. The step label is the number of weight updates completed.</span>
+
+<span class="sd">This module knows orbax and the folder layout, but nothing about a specific</span>
+<span class="sd">pipeline.</span>
+<span class="sd">"""</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">base64</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">dataclasses</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">NamedTuple</span><span class="p">,</span> <span class="n">Optional</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">jax</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">orbax.checkpoint</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ocp</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">flax</span><span class="w"> </span><span class="kn">import</span> <span class="n">nnx</span>
+
+<div class="viewcode-block" id="TRAINING_DIR">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.TRAINING_DIR">[docs]</a>
+<span class="n">TRAINING_DIR</span> <span class="o">=</span> <span class="s2">"training"</span></div>
+
+<div class="viewcode-block" id="DAMAGED_DIR">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.DAMAGED_DIR">[docs]</a>
+<span class="n">DAMAGED_DIR</span> <span class="o">=</span> <span class="s2">"training_damaged"</span></div>
+
+<div class="viewcode-block" id="PROGRESS_VERSION">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.PROGRESS_VERSION">[docs]</a>
+<span class="n">PROGRESS_VERSION</span> <span class="o">=</span> <span class="mi">1</span></div>
+
+
+<span class="c1">#: Training-config values whose change between two jobs is worth a warning.</span>
+<div class="viewcode-block" id="COMPARED_KEYS">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.COMPARED_KEYS">[docs]</a>
+<span class="n">COMPARED_KEYS</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="s2">"nsteps"</span><span class="p">,</span>
+    <span class="s2">"warmup_steps"</span><span class="p">,</span>
+    <span class="s2">"decay_transition"</span><span class="p">,</span>
+    <span class="s2">"max_lr"</span><span class="p">,</span>
+    <span class="s2">"min_lr"</span><span class="p">,</span>
+    <span class="s2">"ema_decay"</span><span class="p">,</span>
+    <span class="s2">"multistep"</span><span class="p">,</span>
+    <span class="s2">"val_every"</span><span class="p">,</span>
+    <span class="s2">"val_error_ratio"</span><span class="p">,</span>
+    <span class="s2">"early_stopping"</span><span class="p">,</span>
+<span class="p">)</span></div>
+
+
+
+<span class="nd">@dataclasses</span><span class="o">.</span><span class="n">dataclass</span>
+<div class="viewcode-block" id="TrainState">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.TrainState">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">TrainState</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Everything the training loop carries from one iteration to the next.</span>
+
+<span class="sd">    After a ``train`` without ``checkpoint_training``, also an interrupted one,</span>
+<span class="sd">    the optimizers and the best states are None, so that they do not stay in</span>
+<span class="sd">    memory.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    optimizer : nnx.Optimizer or None</span>
+<span class="sd">        Optimizer of the model.</span>
+<span class="sd">    ema_optimizer : nnx.Optimizer or None</span>
+<span class="sd">        Optimizer of the exponential moving average of the model.</span>
+<span class="sd">    rngs : nnx.Rngs</span>
+<span class="sd">        Random number generators of the training.</span>
+<span class="sd">    rng_val : jax.Array</span>
+<span class="sd">        Key used for every validation.</span>
+<span class="sd">    target : int</span>
+<span class="sd">        Number of weight updates at which this call of the training ends.</span>
+<span class="sd">    step : int, optional</span>
+<span class="sd">        Weight updates completed.</span>
+<span class="sd">    l_train : optional</span>
+<span class="sd">        Smoothed training loss.</span>
+<span class="sd">    min_val : optional</span>
+<span class="sd">        Lowest validation loss so far.</span>
+<span class="sd">    counter : int, optional</span>
+<span class="sd">        Early-stopping counter.</span>
+<span class="sd">    loss_array : list, optional</span>
+<span class="sd">        History of the training loss.</span>
+<span class="sd">    val_loss_array : list, optional</span>
+<span class="sd">        History of the validation loss.</span>
+<span class="sd">    best_state : nnx.State, optional</span>
+<span class="sd">        State of the model at its best validation. Only recorded with early</span>
+<span class="sd">        stopping on, as is ``best_state_ema``.</span>
+<span class="sd">    best_state_ema : nnx.State, optional</span>
+<span class="sd">        State of the EMA model at its best validation.</span>
+<span class="sd">    stopped_early : bool, optional</span>
+<span class="sd">        Whether early stopping ended the training.</span>
+<span class="sd">    extended_from : int, optional</span>
+<span class="sd">        The ``experiment_id`` whose training this one was extended from.</span>
+<span class="sd">    """</span>
+
+<div class="viewcode-block" id="TrainState.optimizer">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.TrainState.optimizer">[docs]</a>
+    <span class="n">optimizer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">nnx</span><span class="o">.</span><span class="n">Optimizer</span><span class="p">]</span></div>
+
+<div class="viewcode-block" id="TrainState.ema_optimizer">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.TrainState.ema_optimizer">[docs]</a>
+    <span class="n">ema_optimizer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">nnx</span><span class="o">.</span><span class="n">Optimizer</span><span class="p">]</span></div>
+
+<div class="viewcode-block" id="TrainState.rngs">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.TrainState.rngs">[docs]</a>
+    <span class="n">rngs</span><span class="p">:</span> <span class="n">nnx</span><span class="o">.</span><span class="n">Rngs</span></div>
+
+<div class="viewcode-block" id="TrainState.rng_val">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.TrainState.rng_val">[docs]</a>
+    <span class="n">rng_val</span><span class="p">:</span> <span class="n">jax</span><span class="o">.</span><span class="n">Array</span></div>
+
+<div class="viewcode-block" id="TrainState.target">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.TrainState.target">[docs]</a>
+    <span class="n">target</span><span class="p">:</span> <span class="nb">int</span></div>
+
+<div class="viewcode-block" id="TrainState.step">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.TrainState.step">[docs]</a>
+    <span class="n">step</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span></div>
+
+<div class="viewcode-block" id="TrainState.l_train">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.TrainState.l_train">[docs]</a>
+    <span class="n">l_train</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></div>
+
+<div class="viewcode-block" id="TrainState.min_val">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.TrainState.min_val">[docs]</a>
+    <span class="n">min_val</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></div>
+
+<div class="viewcode-block" id="TrainState.counter">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.TrainState.counter">[docs]</a>
+    <span class="n">counter</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span></div>
+
+<div class="viewcode-block" id="TrainState.loss_array">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.TrainState.loss_array">[docs]</a>
+    <span class="n">loss_array</span><span class="p">:</span> <span class="nb">list</span> <span class="o">=</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span></div>
+
+<div class="viewcode-block" id="TrainState.val_loss_array">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.TrainState.val_loss_array">[docs]</a>
+    <span class="n">val_loss_array</span><span class="p">:</span> <span class="nb">list</span> <span class="o">=</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span></div>
+
+<div class="viewcode-block" id="TrainState.best_state">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.TrainState.best_state">[docs]</a>
+    <span class="n">best_state</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">nnx</span><span class="o">.</span><span class="n">State</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></div>
+
+<div class="viewcode-block" id="TrainState.best_state_ema">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.TrainState.best_state_ema">[docs]</a>
+    <span class="n">best_state_ema</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">nnx</span><span class="o">.</span><span class="n">State</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></div>
+
+<div class="viewcode-block" id="TrainState.stopped_early">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.TrainState.stopped_early">[docs]</a>
+    <span class="n">stopped_early</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></div>
+
+<div class="viewcode-block" id="TrainState.extended_from">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.TrainState.extended_from">[docs]</a>
+    <span class="n">extended_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></div>
+
+
+    <span class="nd">@property</span>
+<div class="viewcode-block" id="TrainState.finished">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.TrainState.finished">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">finished</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Whether there is nothing left to train in this call."""</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">stopped_early</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">step</span> <span class="o">&gt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">target</span></div>
+</div>
+
+
+
+<div class="viewcode-block" id="LoadedCheckpoint">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.LoadedCheckpoint">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">LoadedCheckpoint</span><span class="p">(</span><span class="n">NamedTuple</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    What loading a training checkpoint gives besides the filled state.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    progress : dict</span>
+<span class="sd">        The stored bookkeeping.</span>
+<span class="sd">    damaged : list of int</span>
+<span class="sd">        Newer steps in the chain of this training that could not be read.</span>
+<span class="sd">    """</span>
+
+<div class="viewcode-block" id="LoadedCheckpoint.progress">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.LoadedCheckpoint.progress">[docs]</a>
+    <span class="n">progress</span><span class="p">:</span> <span class="nb">dict</span></div>
+
+<div class="viewcode-block" id="LoadedCheckpoint.damaged">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.LoadedCheckpoint.damaged">[docs]</a>
+    <span class="n">damaged</span><span class="p">:</span> <span class="nb">list</span></div>
+</div>
+
+
+
+<div class="viewcode-block" id="training_dir">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.training_dir">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">training_dir</span><span class="p">(</span><span class="n">checkpoint_dir</span><span class="p">,</span> <span class="n">experiment_id</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Folder of the training checkpoints of one experiment.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    checkpoint_dir : str or os.PathLike</span>
+<span class="sd">        Checkpoint directory of the training.</span>
+<span class="sd">    experiment_id : int</span>
+<span class="sd">        Experiment the training belongs to.</span>
+
+<span class="sd">    Returns</span>
+<span class="sd">    -------</span>
+<span class="sd">    str</span>
+<span class="sd">        The absolute path of ``&lt;checkpoint_dir&gt;/training/&lt;experiment_id&gt;``.</span>
+<span class="sd">    """</span>
+    <span class="c1"># orbax only takes absolute paths</span>
+    <span class="k">return</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span>
+        <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">abspath</span><span class="p">(</span><span class="n">checkpoint_dir</span><span class="p">),</span> <span class="n">TRAINING_DIR</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">experiment_id</span><span class="p">)</span>
+    <span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="checkpoint_steps">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.checkpoint_steps">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">checkpoint_steps</span><span class="p">(</span><span class="n">folder</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Steps of the finalized checkpoints in a folder.</span>
+
+<span class="sd">    Only folders named by a step alone count, as for the orbax manager.</span>
+<span class="sd">    ``ocp.utils.checkpoint_steps`` also takes others that end in a number, such</span>
+<span class="sd">    as ``old_1`` or ``plots_2026``.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    folder : str or os.PathLike</span>
+<span class="sd">        Folder that holds one checkpoint per step. It may be missing.</span>
+
+<span class="sd">    Returns</span>
+<span class="sd">    -------</span>
+<span class="sd">    list of int</span>
+<span class="sd">        The steps, in increasing order.</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="nb">sorted</span><span class="p">(</span>
+        <span class="nb">int</span><span class="p">(</span><span class="n">path</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">ocp</span><span class="o">.</span><span class="n">utils</span><span class="o">.</span><span class="n">checkpoint_steps_paths</span><span class="p">(</span><span class="n">folder</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">re</span><span class="o">.</span><span class="n">fullmatch</span><span class="p">(</span><span class="s2">"0|[1-9][0-9]*"</span><span class="p">,</span> <span class="n">path</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+    <span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="latest_training_step">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.latest_training_step">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">latest_training_step</span><span class="p">(</span><span class="n">checkpoint_dir</span><span class="p">,</span> <span class="n">experiment_id</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Step of the newest training checkpoint of an experiment.</span>
+
+<span class="sd">    Only the folder names are looked at; the checkpoint is not opened, so it is</span>
+<span class="sd">    not guaranteed to be readable.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    checkpoint_dir : str or os.PathLike</span>
+<span class="sd">        Checkpoint directory of the training.</span>
+<span class="sd">    experiment_id : int</span>
+<span class="sd">        Experiment the training belongs to.</span>
+
+<span class="sd">    Returns</span>
+<span class="sd">    -------</span>
+<span class="sd">    int or None</span>
+<span class="sd">        Weight updates completed at the newest checkpoint, or None if there is</span>
+<span class="sd">        no training checkpoint of this experiment.</span>
+<span class="sd">    """</span>
+    <span class="n">steps</span> <span class="o">=</span> <span class="n">checkpoint_steps</span><span class="p">(</span><span class="n">training_dir</span><span class="p">(</span><span class="n">checkpoint_dir</span><span class="p">,</span> <span class="n">experiment_id</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">steps</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="k">if</span> <span class="n">steps</span> <span class="k">else</span> <span class="kc">None</span></div>
+
+
+
+<div class="viewcode-block" id="open_training_manager">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.open_training_manager">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">open_training_manager</span><span class="p">(</span><span class="n">checkpoint_dir</span><span class="p">,</span> <span class="n">experiment_id</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ocp</span><span class="o">.</span><span class="n">CheckpointManager</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Open the manager that writes the training checkpoints of an experiment.</span>
+
+<span class="sd">    Its two newest checkpoints are kept, and temporary folders left by a killed</span>
+<span class="sd">    job are removed. Those of other experiments are left alone.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    checkpoint_dir : str or os.PathLike</span>
+<span class="sd">        Checkpoint directory of the training.</span>
+<span class="sd">    experiment_id : int</span>
+<span class="sd">        Experiment the training belongs to.</span>
+
+<span class="sd">    Returns</span>
+<span class="sd">    -------</span>
+<span class="sd">    ocp.CheckpointManager</span>
+<span class="sd">        The manager; the caller closes it.</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">ocp</span><span class="o">.</span><span class="n">CheckpointManager</span><span class="p">(</span>
+        <span class="n">training_dir</span><span class="p">(</span><span class="n">checkpoint_dir</span><span class="p">,</span> <span class="n">experiment_id</span><span class="p">),</span>
+        <span class="n">options</span><span class="o">=</span><span class="n">ocp</span><span class="o">.</span><span class="n">CheckpointManagerOptions</span><span class="p">(</span>
+            <span class="n">max_to_keep</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+            <span class="n">keep_checkpoints_without_metrics</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+            <span class="n">create</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+            <span class="n">cleanup_tmp_directories</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="p">),</span>
+    <span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="write_training_checkpoint">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.write_training_checkpoint">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">write_training_checkpoint</span><span class="p">(</span>
+    <span class="n">manager</span><span class="p">:</span> <span class="n">ocp</span><span class="o">.</span><span class="n">CheckpointManager</span><span class="p">,</span>
+    <span class="n">step</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">states</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span>
+    <span class="n">progress</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Write one training checkpoint and wait until it is on disk.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    manager : ocp.CheckpointManager</span>
+<span class="sd">        Manager from :func:`open_training_manager`.</span>
+<span class="sd">    step : int</span>
+<span class="sd">        Weight updates completed.</span>
+<span class="sd">    states : dict of str to nnx.State</span>
+<span class="sd">        The items to save.</span>
+<span class="sd">    progress : dict</span>
+<span class="sd">        JSON-serializable bookkeeping; non-finite floats are allowed. The names</span>
+<span class="sd">        of the saved states are added to the stored copy under ``"items"``.</span>
+
+<span class="sd">    Raises</span>
+<span class="sd">    ------</span>
+<span class="sd">    RuntimeError</span>
+<span class="sd">        If orbax skipped the save, for example because a checkpoint with this or</span>
+<span class="sd">        a later step exists.</span>
+<span class="sd">    """</span>
+    <span class="n">items</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">ocp</span><span class="o">.</span><span class="n">args</span><span class="o">.</span><span class="n">StandardSave</span><span class="p">(</span><span class="n">state</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">state</span> <span class="ow">in</span> <span class="n">states</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
+    <span class="n">items</span><span class="p">[</span><span class="s2">"progress"</span><span class="p">]</span> <span class="o">=</span> <span class="n">ocp</span><span class="o">.</span><span class="n">args</span><span class="o">.</span><span class="n">JsonSave</span><span class="p">({</span><span class="o">**</span><span class="n">progress</span><span class="p">,</span> <span class="s2">"items"</span><span class="p">:</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">states</span><span class="p">)})</span>
+    <span class="n">saved</span> <span class="o">=</span> <span class="n">manager</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">step</span><span class="p">,</span> <span class="n">args</span><span class="o">=</span><span class="n">ocp</span><span class="o">.</span><span class="n">args</span><span class="o">.</span><span class="n">Composite</span><span class="p">(</span><span class="o">**</span><span class="n">items</span><span class="p">))</span>
+    <span class="n">manager</span><span class="o">.</span><span class="n">wait_until_finished</span><span class="p">()</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">saved</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"orbax skipped the training checkpoint at step </span><span class="si">{</span><span class="n">step</span><span class="si">}</span><span class="s2"> in "</span>
+            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">manager</span><span class="o">.</span><span class="n">directory</span><span class="si">}</span><span class="s2"> (latest step there: </span><span class="si">{</span><span class="n">manager</span><span class="o">.</span><span class="n">latest_step</span><span class="p">()</span><span class="si">}</span><span class="s2">)"</span>
+        <span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="read_training_checkpoint">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.read_training_checkpoint">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">read_training_checkpoint</span><span class="p">(</span>
+    <span class="n">checkpoint_dir</span><span class="p">,</span>
+    <span class="n">experiment_id</span><span class="p">,</span>
+    <span class="n">templates</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">optional</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">dict</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">step</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">log</span><span class="p">:</span> <span class="n">Callable</span> <span class="o">=</span> <span class="nb">print</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Read the newest readable training checkpoint of an experiment.</span>
+
+<span class="sd">    Nothing on disk is created or changed, and the states are not cast.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    checkpoint_dir : str or os.PathLike</span>
+<span class="sd">        Checkpoint directory of the training.</span>
+<span class="sd">    experiment_id : int</span>
+<span class="sd">        Experiment the training belongs to.</span>
+<span class="sd">    templates : dict of str to nnx.State</span>
+<span class="sd">        The items to read, each with a state of the structure to restore into.</span>
+<span class="sd">    optional : dict of str to nnx.State, optional</span>
+<span class="sd">        Templates of items that a checkpoint may or may not hold. One that was</span>
+<span class="sd">        saved must be readable; one that was not saved is left out of the result.</span>
+<span class="sd">    step : int, optional</span>
+<span class="sd">        Read this step only. By default the steps are tried from the newest down.</span>
+<span class="sd">    log : callable, optional</span>
+<span class="sd">        Called with a message for every step that cannot be read.</span>
+
+<span class="sd">    Returns</span>
+<span class="sd">    -------</span>
+<span class="sd">    step : int</span>
+<span class="sd">        The step that was read.</span>
+<span class="sd">    states : dict of str to nnx.State</span>
+<span class="sd">        The restored items.</span>
+<span class="sd">    progress : dict</span>
+<span class="sd">        The stored bookkeeping.</span>
+<span class="sd">    damaged : list of int</span>
+<span class="sd">        Steps newer than ``step`` that could not be read, newest first.</span>
+
+<span class="sd">    Raises</span>
+<span class="sd">    ------</span>
+<span class="sd">    FileNotFoundError</span>
+<span class="sd">        If the experiment has no training checkpoint, or none at ``step``.</span>
+<span class="sd">    ValueError</span>
+<span class="sd">        If no checkpoint can be read with these templates, or if the newest one</span>
+<span class="sd">        that was looked at has a ``progress["version"]`` above</span>
+<span class="sd">        :data:`PROGRESS_VERSION`.</span>
+<span class="sd">    """</span>
+    <span class="n">folder</span> <span class="o">=</span> <span class="n">training_dir</span><span class="p">(</span><span class="n">checkpoint_dir</span><span class="p">,</span> <span class="n">experiment_id</span><span class="p">)</span>
+    <span class="n">steps</span> <span class="o">=</span> <span class="n">checkpoint_steps</span><span class="p">(</span><span class="n">folder</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">steps</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"no training checkpoints found under </span><span class="si">{</span><span class="n">folder</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">step</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">step</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">steps</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"no training checkpoint at step </span><span class="si">{</span><span class="n">step</span><span class="si">}</span><span class="s2"> under </span><span class="si">{</span><span class="n">folder</span><span class="si">}</span><span class="s2">; "</span>
+                <span class="sa">f</span><span class="s2">"steps there: </span><span class="si">{</span><span class="n">steps</span><span class="si">}</span><span class="s2">"</span>
+            <span class="p">)</span>
+        <span class="n">steps</span> <span class="o">=</span> <span class="p">[</span><span class="n">step</span><span class="p">]</span>
+
+    <span class="n">optional</span> <span class="o">=</span> <span class="n">optional</span> <span class="ow">or</span> <span class="p">{}</span>
+    <span class="n">unreadable</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">error</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">with</span> <span class="n">ocp</span><span class="o">.</span><span class="n">CheckpointManager</span><span class="p">(</span>
+        <span class="n">folder</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="n">ocp</span><span class="o">.</span><span class="n">CheckpointManagerOptions</span><span class="p">(</span><span class="n">read_only</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="p">)</span> <span class="k">as</span> <span class="n">manager</span><span class="p">:</span>
+        <span class="k">for</span> <span class="n">candidate</span> <span class="ow">in</span> <span class="nb">reversed</span><span class="p">(</span><span class="n">steps</span><span class="p">):</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">progress</span> <span class="o">=</span> <span class="n">manager</span><span class="o">.</span><span class="n">restore</span><span class="p">(</span>
+                    <span class="n">candidate</span><span class="p">,</span>
+                    <span class="n">args</span><span class="o">=</span><span class="n">ocp</span><span class="o">.</span><span class="n">args</span><span class="o">.</span><span class="n">Composite</span><span class="p">(</span><span class="n">progress</span><span class="o">=</span><span class="n">ocp</span><span class="o">.</span><span class="n">args</span><span class="o">.</span><span class="n">JsonRestore</span><span class="p">()),</span>
+                <span class="p">)[</span><span class="s2">"progress"</span><span class="p">]</span>
+                <span class="n">newer</span> <span class="o">=</span> <span class="n">progress</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"version"</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">PROGRESS_VERSION</span>
+                <span class="c1"># a newer format may hold items that these templates do not fit</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">newer</span><span class="p">:</span>
+                    <span class="n">wanted</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">templates</span><span class="p">)</span>
+                    <span class="n">wanted</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
+                        <span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">template</span><span class="p">)</span>
+                        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">template</span> <span class="ow">in</span> <span class="n">optional</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+                        <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">progress</span><span class="p">[</span><span class="s2">"items"</span><span class="p">]</span>
+                    <span class="p">)</span>
+                    <span class="n">restored</span> <span class="o">=</span> <span class="n">manager</span><span class="o">.</span><span class="n">restore</span><span class="p">(</span>
+                        <span class="n">candidate</span><span class="p">,</span>
+                        <span class="n">args</span><span class="o">=</span><span class="n">ocp</span><span class="o">.</span><span class="n">args</span><span class="o">.</span><span class="n">Composite</span><span class="p">(</span>
+                            <span class="o">**</span><span class="p">{</span>
+                                <span class="n">name</span><span class="p">:</span> <span class="n">ocp</span><span class="o">.</span><span class="n">args</span><span class="o">.</span><span class="n">StandardRestore</span><span class="p">(</span><span class="n">item</span><span class="o">=</span><span class="n">template</span><span class="p">)</span>
+                                <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">template</span> <span class="ow">in</span> <span class="n">wanted</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+                            <span class="p">}</span>
+                        <span class="p">),</span>
+                    <span class="p">)</span>
+            <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>  <span class="c1"># orbax has no common error for a bad item</span>
+                <span class="n">log</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"could not read the training checkpoint at step </span><span class="si">{</span><span class="n">candidate</span><span class="si">}</span><span class="s2"> "</span>
+                    <span class="sa">f</span><span class="s2">"under </span><span class="si">{</span><span class="n">folder</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">exc</span><span class="si">}</span><span class="s2">"</span>
+                <span class="p">)</span>
+                <span class="n">unreadable</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">candidate</span><span class="p">)</span>
+                <span class="n">error</span> <span class="o">=</span> <span class="n">exc</span>
+                <span class="k">continue</span>
+            <span class="c1"># not a damaged file, so no older step is tried in its place</span>
+            <span class="k">if</span> <span class="n">newer</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"the training checkpoint at step </span><span class="si">{</span><span class="n">candidate</span><span class="si">}</span><span class="s2"> under </span><span class="si">{</span><span class="n">folder</span><span class="si">}</span><span class="s2"> "</span>
+                    <span class="sa">f</span><span class="s2">"has progress version </span><span class="si">{</span><span class="n">progress</span><span class="p">[</span><span class="s1">'version'</span><span class="p">]</span><span class="si">}</span><span class="s2">, and this GenSBI "</span>
+                    <span class="sa">f</span><span class="s2">"reads up to version </span><span class="si">{</span><span class="n">PROGRESS_VERSION</span><span class="si">}</span><span class="s2">: continue the training "</span>
+                    <span class="s2">"with the GenSBI that wrote it, or a later one"</span>
+                <span class="p">)</span>
+            <span class="n">states</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">restored</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">wanted</span><span class="p">}</span>
+            <span class="k">return</span> <span class="n">candidate</span><span class="p">,</span> <span class="n">states</span><span class="p">,</span> <span class="n">progress</span><span class="p">,</span> <span class="n">unreadable</span>
+
+    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+        <span class="sa">f</span><span class="s2">"no training checkpoint under </span><span class="si">{</span><span class="n">folder</span><span class="si">}</span><span class="s2"> can be read (tried steps "</span>
+        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">unreadable</span><span class="si">}</span><span class="s2">). Either the files are damaged, or there was not enough "</span>
+        <span class="s2">"memory to read them, or the model, the optimizer or the random-number "</span>
+        <span class="s2">"streams (rngs) differ from those that wrote them. To keep the trained "</span>
+        <span class="s2">"weights, load them with restore_intermediate() under experiment_id="</span>
+        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">experiment_id</span><span class="si">}</span><span class="s2"> and train with a new experiment_id."</span>
+    <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">error</span></div>
+
+
+
+<div class="viewcode-block" id="move_training_steps_aside">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.move_training_steps_aside">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">move_training_steps_aside</span><span class="p">(</span><span class="n">checkpoint_dir</span><span class="p">,</span> <span class="n">experiment_id</span><span class="p">,</span> <span class="n">steps</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Move training checkpoints that could not be read out of the way.</span>
+
+<span class="sd">    Orbax skips every save up to the newest step in the folder, so they cannot</span>
+<span class="sd">    stay there. They are not deleted, as an error in reading may be temporary.</span>
+<span class="sd">    Call this before :func:`open_training_manager`, which lists the steps once.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    checkpoint_dir : str or os.PathLike</span>
+<span class="sd">        Checkpoint directory of the training.</span>
+<span class="sd">    experiment_id : int</span>
+<span class="sd">        Experiment the training belongs to.</span>
+<span class="sd">    steps : iterable of int</span>
+<span class="sd">        The steps to move.</span>
+
+<span class="sd">    Returns</span>
+<span class="sd">    -------</span>
+<span class="sd">    list of str</span>
+<span class="sd">        The new folders,</span>
+<span class="sd">        ``&lt;checkpoint_dir&gt;/training_damaged/&lt;experiment_id&gt;/&lt;step&gt;``, with</span>
+<span class="sd">        ``-1``, ``-2``, ... added if that name is taken.</span>
+<span class="sd">    """</span>
+    <span class="n">folder</span> <span class="o">=</span> <span class="n">training_dir</span><span class="p">(</span><span class="n">checkpoint_dir</span><span class="p">,</span> <span class="n">experiment_id</span><span class="p">)</span>
+    <span class="n">aside</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span>
+        <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">abspath</span><span class="p">(</span><span class="n">checkpoint_dir</span><span class="p">),</span> <span class="n">DAMAGED_DIR</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">experiment_id</span><span class="p">)</span>
+    <span class="p">)</span>
+    <span class="n">moved</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">step</span> <span class="ow">in</span> <span class="n">steps</span><span class="p">:</span>
+        <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">aside</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">target</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">aside</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">step</span><span class="p">))</span>
+        <span class="n">copies</span> <span class="o">=</span> <span class="mi">0</span>
+        <span class="c1"># checked, because a rename silently replaces an empty folder</span>
+        <span class="k">while</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">lexists</span><span class="p">(</span><span class="n">target</span><span class="p">):</span>
+            <span class="n">copies</span> <span class="o">+=</span> <span class="mi">1</span>
+            <span class="n">target</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">aside</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">step</span><span class="si">}</span><span class="s2">-</span><span class="si">{</span><span class="n">copies</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="n">os</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">folder</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">step</span><span class="p">)),</span> <span class="n">target</span><span class="p">)</span>
+        <span class="n">moved</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">moved</span></div>
+
+
+
+<div class="viewcode-block" id="batch_fingerprint">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.batch_fingerprint">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">batch_fingerprint</span><span class="p">(</span><span class="n">batch</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Cheap summary of a batch, to notice that the data changed.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    batch : pytree</span>
+<span class="sd">        A batch of data. Leaves that are not numeric arrays are ignored.</span>
+
+<span class="sd">    Returns</span>
+<span class="sd">    -------</span>
+<span class="sd">    list</span>
+<span class="sd">        ``[shape, sum]`` of every numeric array, JSON-serializable.</span>
+<span class="sd">    """</span>
+    <span class="c1"># float64 on the host: a float32 sum on the device may differ between</span>
+    <span class="c1"># machines by more than a change in the data</span>
+    <span class="k">return</span> <span class="p">[</span>
+        <span class="p">[</span><span class="nb">list</span><span class="p">(</span><span class="n">leaf</span><span class="o">.</span><span class="n">shape</span><span class="p">),</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">leaf</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">))]</span>
+        <span class="k">for</span> <span class="n">leaf</span> <span class="ow">in</span> <span class="n">jax</span><span class="o">.</span><span class="n">tree_util</span><span class="o">.</span><span class="n">tree_leaves</span><span class="p">(</span><span class="n">batch</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">leaf</span><span class="p">,</span> <span class="s2">"dtype"</span><span class="p">)</span> <span class="ow">and</span> <span class="n">jnp</span><span class="o">.</span><span class="n">issubdtype</span><span class="p">(</span><span class="n">leaf</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">number</span><span class="p">)</span>
+    <span class="p">]</span></div>
+
+
+
+<div class="viewcode-block" id="fingerprints_match">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.fingerprints_match">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">fingerprints_match</span><span class="p">(</span><span class="n">first</span><span class="p">:</span> <span class="nb">list</span><span class="p">,</span> <span class="n">second</span><span class="p">:</span> <span class="nb">list</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Whether two results of :func:`batch_fingerprint` describe the same batch.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    first, second : list</span>
+<span class="sd">        The fingerprints to compare.</span>
+
+<span class="sd">    Returns</span>
+<span class="sd">    -------</span>
+<span class="sd">    bool</span>
+<span class="sd">        True if the shapes are equal and the sums agree to a relative 1e-6; two</span>
+<span class="sd">        NaN sums count as equal.</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="n">first</span><span class="p">)</span> <span class="o">==</span> <span class="nb">len</span><span class="p">(</span><span class="n">second</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">all</span><span class="p">(</span>
+        <span class="nb">list</span><span class="p">(</span><span class="n">shape</span><span class="p">)</span> <span class="o">==</span> <span class="nb">list</span><span class="p">(</span><span class="n">other_shape</span><span class="p">)</span>
+        <span class="ow">and</span> <span class="nb">bool</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">isclose</span><span class="p">(</span><span class="n">total</span><span class="p">,</span> <span class="n">other_total</span><span class="p">,</span> <span class="n">rtol</span><span class="o">=</span><span class="mf">1e-6</span><span class="p">,</span> <span class="n">atol</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">equal_nan</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+        <span class="k">for</span> <span class="p">(</span><span class="n">shape</span><span class="p">,</span> <span class="n">total</span><span class="p">),</span> <span class="p">(</span><span class="n">other_shape</span><span class="p">,</span> <span class="n">other_total</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">first</span><span class="p">,</span> <span class="n">second</span><span class="p">)</span>
+    <span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="encode_loader_state">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.encode_loader_state">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">encode_loader_state</span><span class="p">(</span><span class="n">state</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    JSON-serializable form of the position of a data iterator.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    state : bytes or JSON-serializable object</span>
+<span class="sd">        What the iterator's ``get_state`` returned.</span>
+
+<span class="sd">    Returns</span>
+<span class="sd">    -------</span>
+<span class="sd">    dict</span>
+<span class="sd">        Input of :func:`decode_loader_state`.</span>
+
+<span class="sd">    Raises</span>
+<span class="sd">    ------</span>
+<span class="sd">    TypeError, ValueError</span>
+<span class="sd">        If ``state`` is neither bytes nor JSON-serializable.</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">):</span>
+        <span class="k">return</span> <span class="p">{</span><span class="s2">"base64"</span><span class="p">:</span> <span class="n">base64</span><span class="o">.</span><span class="n">b64encode</span><span class="p">(</span><span class="n">state</span><span class="p">)</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="s2">"ascii"</span><span class="p">)}</span>
+    <span class="c1"># the round trip also detaches the result from the live iterator</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"json"</span><span class="p">:</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">state</span><span class="p">))}</span></div>
+
+
+
+<div class="viewcode-block" id="decode_loader_state">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/training_checkpoint/index.html#gensbi.recipes.decode_loader_state">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">decode_loader_state</span><span class="p">(</span><span class="n">encoded</span><span class="p">:</span> <span class="nb">dict</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Undo :func:`encode_loader_state`.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    encoded : dict</span>
+<span class="sd">        Result of :func:`encode_loader_state`.</span>
+
+<span class="sd">    Returns</span>
+<span class="sd">    -------</span>
+<span class="sd">    bytes or object</span>
+<span class="sd">        The state to give to the iterator's ``set_state``.</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="s2">"base64"</span> <span class="ow">in</span> <span class="n">encoded</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">base64</span><span class="o">.</span><span class="n">b64decode</span><span class="p">(</span><span class="n">encoded</span><span class="p">[</span><span class="s2">"base64"</span><span class="p">])</span>
+    <span class="k">return</span> <span class="n">encoded</span><span class="p">[</span><span class="s2">"json"</span><span class="p">]</span></div>
+
+</pre></div>
+
+                </article>
+              
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+          </footer>
+        
+      </main>
+    </div>
+  </div>
+  
+  
+  <script defer src="../../../_static/scripts/bootstrap.js?digest=366ec14ee10bffa6bf17"></script>
+<script defer src="../../../_static/scripts/pydata-sphinx-theme.js?digest=366ec14ee10bffa6bf17"></script>
+
+  <footer class="bd-footer">
+<div class="bd-footer__inner bd-page-width">
+  
+    <div class="footer-items__start">
+      
+        <div class="footer-item">
+
+  <p class="copyright">
+    
+      © Copyright 2025, Aurelio Amerio.
+      <br/>
+    
+  </p>
+</div>
+      
+    </div>
+  
+  
+    <div class="footer-items__center">
+      
+        <div class="footer-item">
+
+  <p class="sphinx-version">
+    Created using <a href="https://www.sphinx-doc.org/">Sphinx</a> 9.1.1.
+  </p>
+</div>
+      
+    </div>
+  
+  
+    <div class="footer-items__end">
+      
+        <div class="footer-item">
+<p class="theme-version">
+  <!-- # L10n: Setting the PST URL as an argument as this does not need to be localized -->
+  Built with the <a href="https://pydata-sphinx-theme.readthedocs.io/en/stable/index.html">PyData Sphinx Theme</a> 0.26.0.
+</p></div>
+      
+    </div>
+  
+</div>
+
+  </footer>
+  </body>
+</html>

@@ -802,6 +802,7 @@ window.runMermaid = runMermaid;</script>
 <span class="kn">from</span><span class="w"> </span><span class="nn">tqdm</span><span class="w"> </span><span class="kn">import</span> <span class="n">tqdm</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">gensbi.experimental.models.autoencoders</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">AutoEncoderParams</span><span class="p">,</span>
@@ -867,6 +868,10 @@ window.runMermaid = runMermaid;</script>
     <span class="n">training_config</span><span class="p">[</span><span class="s2">"experiment_id"</span><span class="p">]</span> <span class="o">=</span> <span class="n">experiment_id</span>
     <span class="n">training_config</span><span class="p">[</span><span class="s2">"multistep"</span><span class="p">]</span> <span class="o">=</span> <span class="n">multistep</span>
     <span class="n">training_config</span><span class="p">[</span><span class="s2">"warmup_steps"</span><span class="p">]</span> <span class="o">=</span> <span class="n">warmup_steps</span>
+    <span class="c1"># not supported: kept so that train() can say so</span>
+    <span class="n">training_config</span><span class="p">[</span><span class="s2">"checkpoint_training"</span><span class="p">]</span> <span class="o">=</span> <span class="n">train_params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
+        <span class="s2">"checkpoint_training"</span><span class="p">,</span> <span class="kc">False</span>
+    <span class="p">)</span>
 
     <span class="k">return</span> <span class="n">training_config</span></div>
 
@@ -1418,7 +1423,20 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">            List of training losses.</span>
 <span class="sd">        val_loss_array : list</span>
 <span class="sd">            List of validation losses.</span>
+
+<span class="sd">        Warns</span>
+<span class="sd">        -----</span>
+<span class="sd">        UserWarning</span>
+<span class="sd">            If ``training_config["checkpoint_training"]`` is on, which this</span>
+<span class="sd">            pipeline does not support.</span>
 <span class="sd">        """</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"checkpoint_training"</span><span class="p">):</span>
+            <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+                <span class="s2">"the VAE pipelines do not support checkpoint_training: no training "</span>
+                <span class="s2">"checkpoint is written, and a killed training cannot be continued"</span><span class="p">,</span>
+                <span class="ne">UserWarning</span><span class="p">,</span>
+                <span class="n">stacklevel</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+            <span class="p">)</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">train</span><span class="p">(</span><span class="n">update_KL</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 

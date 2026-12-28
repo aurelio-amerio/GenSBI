@@ -382,6 +382,7 @@
 <li class="toctree-l1 has-children"><a class="reference internal" href="../../../../advanced/index.html">Advanced Topics</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="../../../../advanced/samplers.html">Samplers and Solvers</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../advanced/custom_models.html">Custom Models</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../../advanced/custom_training.html">Custom Training</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../advanced/normalizing_flows.html">Normalizing Flows (experimental)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../advanced/methods_and_samplers.html">Methods and Samplers in GenSBI</a></li>
 </ul>
@@ -553,6 +554,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../joint_pipeline/index.html">gensbi.recipes.joint_pipeline</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../pipeline/index.html">gensbi.recipes.pipeline</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../simformer/index.html">gensbi.recipes.simformer</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../training_checkpoint/index.html">gensbi.recipes.training_checkpoint</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../unconditional_pipeline/index.html">gensbi.recipes.unconditional_pipeline</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../utils/index.html">gensbi.recipes.utils</a></li>
 </ul>
@@ -990,7 +992,7 @@ have shape <code class="docutils literal notranslate"><span class="pre">(nsample
 
 <dl class="py method">
 <dt class="sig sig-object py" id="gensbi.recipes.flow_pipeline.ConditionalFlowPipeline.train">
-<span class="sig-name descname"><span class="pre">train</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">rngs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nsteps</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">save_model</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/flow_pipeline.html#ConditionalFlowPipeline.train"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.flow_pipeline.ConditionalFlowPipeline.train" title="Link to this definition">#</a></dt>
+<span class="sig-name descname"><span class="pre">train</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">rngs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nsteps</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">save_model</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">checkpoint_training</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stop_at</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extend_from</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/flow_pipeline.html#ConditionalFlowPipeline.train"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.flow_pipeline.ConditionalFlowPipeline.train" title="Link to this definition">#</a></dt>
 <dd><p>Train the flow model, warning if standardization was skipped.</p>
 <p>Delegates to <code class="xref py py-meth docutils literal notranslate"><span class="pre">AbstractPipeline.train()</span></code> after checking that
 <a class="reference internal" href="#gensbi.recipes.flow_pipeline.ConditionalFlowPipeline.fit_standardization" title="gensbi.recipes.flow_pipeline.ConditionalFlowPipeline.fit_standardization"><code class="xref py py-meth docutils literal notranslate"><span class="pre">fit_standardization()</span></code></a> was called.</p>
@@ -1004,7 +1006,19 @@ have shape <code class="docutils literal notranslate"><span class="pre">(nsample
 <code class="docutils literal notranslate"><span class="pre">None</span></code>.  The learning rate schedule always follows
 <code class="docutils literal notranslate"><span class="pre">training_config[&quot;nsteps&quot;]</span></code>.</p></li>
 <li><p><strong>save_model</strong> (<em>bool</em><em>, </em><em>optional</em>) – If <code class="docutils literal notranslate"><span class="pre">True</span></code> (default), serialise the model to disk after
-training.</p></li>
+training.  A planned stop never saves it, and an existing final
+checkpoint of this <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> is never overwritten.</p></li>
+<li><p><strong>checkpoint_training</strong> (<em>bool</em><em> or </em><em>None</em><em>, </em><em>optional</em>) – Whether to save everything needed to continue the training under
+<code class="docutils literal notranslate"><span class="pre">&lt;checkpoint_dir&gt;/training/&lt;experiment_id&gt;</span></code>, and to continue from
+the newest checkpoint there.  If <code class="docutils literal notranslate"><span class="pre">None</span></code> (default), taken from
+<code class="docutils literal notranslate"><span class="pre">training_config[&quot;checkpoint_training&quot;]</span></code>.</p></li>
+<li><p><strong>stop_at</strong> (<em>int</em><em> or </em><em>None</em><em>, </em><em>optional</em>) – Stop after this many weight updates in total, counting those of
+earlier calls; a later call continues the training.  Needs
+<code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code>.  Default is <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></li>
+<li><p><strong>extend_from</strong> (<em>int</em><em> or </em><em>None</em><em>, </em><em>optional</em>) – Continue the training of this other <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> as that of
+the current one, which gets its own checkpoints.  Ignored if the
+current one already has training checkpoints.  Needs
+<code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code>.  Default is <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -1013,6 +1027,16 @@ training.</p></li>
 <li><p><strong>val_loss_array</strong> (<em>list</em>) – Validation losses recorded at each validation checkpoint.</p></li>
 </ul>
 </p>
+</dd>
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ValueError</strong><strong>, </strong><strong>RuntimeError</strong> – As <code class="xref py py-meth docutils literal notranslate"><span class="pre">AbstractPipeline.train()</span></code>, for example if an existing final
+checkpoint would keep the new one from being written, or if the
+training of <code class="docutils literal notranslate"><span class="pre">extend_from</span></code> has already reached <code class="docutils literal notranslate"><span class="pre">nsteps</span></code>.</p>
+</dd>
+<dt class="field-even">Warns<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>UserWarning</strong> – If <a class="reference internal" href="#gensbi.recipes.flow_pipeline.ConditionalFlowPipeline.fit_standardization" title="gensbi.recipes.flow_pipeline.ConditionalFlowPipeline.fit_standardization"><code class="xref py py-meth docutils literal notranslate"><span class="pre">fit_standardization()</span></code></a> was not called, and as
+<code class="xref py py-meth docutils literal notranslate"><span class="pre">AbstractPipeline.train()</span></code>, for example if settings differ from
+those of the training checkpoint.</p>
 </dd>
 </dl>
 </dd></dl>

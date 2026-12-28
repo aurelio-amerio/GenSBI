@@ -1,0 +1,648 @@
+gensbi.recipes.training_checkpoint
+==================================
+
+.. py:module:: gensbi.recipes.training_checkpoint
+
+.. autoapi-nested-parse::
+
+   Training checkpoints: everything needed to continue a training.
+
+   The training of every ``experiment_id`` has its own chain of checkpoints, one
+   orbax checkpoint per step under ``<checkpoint_dir>/training/<experiment_id>/``.
+   Each holds a set of named ``nnx.State`` items and a JSON ``progress`` dictionary.
+   Since it is written in one atomic operation, its parts cannot belong to different
+   steps. The step label is the number of weight updates completed.
+
+   This module knows orbax and the folder layout, but nothing about a specific
+   pipeline.
+
+   ..
+       !! processed by numpydoc !!
+
+
+Attributes
+----------
+
+.. autoapisummary::
+
+   gensbi.recipes.training_checkpoint.COMPARED_KEYS
+   gensbi.recipes.training_checkpoint.DAMAGED_DIR
+   gensbi.recipes.training_checkpoint.PROGRESS_VERSION
+   gensbi.recipes.training_checkpoint.TRAINING_DIR
+
+
+Classes
+-------
+
+.. autoapisummary::
+
+   gensbi.recipes.training_checkpoint.LoadedCheckpoint
+   gensbi.recipes.training_checkpoint.TrainState
+
+
+Functions
+---------
+
+.. autoapisummary::
+
+   gensbi.recipes.training_checkpoint.batch_fingerprint
+   gensbi.recipes.training_checkpoint.checkpoint_steps
+   gensbi.recipes.training_checkpoint.decode_loader_state
+   gensbi.recipes.training_checkpoint.encode_loader_state
+   gensbi.recipes.training_checkpoint.fingerprints_match
+   gensbi.recipes.training_checkpoint.latest_training_step
+   gensbi.recipes.training_checkpoint.move_training_steps_aside
+   gensbi.recipes.training_checkpoint.open_training_manager
+   gensbi.recipes.training_checkpoint.read_training_checkpoint
+   gensbi.recipes.training_checkpoint.training_dir
+   gensbi.recipes.training_checkpoint.write_training_checkpoint
+
+
+Module Contents
+---------------
+
+.. py:class:: LoadedCheckpoint
+
+   Bases: :py:obj:`NamedTuple`
+
+
+   
+   What loading a training checkpoint gives besides the filled state.
+
+   :param progress: The stored bookkeeping.
+   :type progress: dict
+   :param damaged: Newer steps in the chain of this training that could not be read.
+   :type damaged: list of int
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+   .. py:attribute:: damaged
+      :type:  list
+
+
+   .. py:attribute:: progress
+      :type:  dict
+
+
+.. py:class:: TrainState
+
+   
+   Everything the training loop carries from one iteration to the next.
+
+   After a ``train`` without ``checkpoint_training``, also an interrupted one,
+   the optimizers and the best states are None, so that they do not stay in
+   memory.
+
+   :param optimizer: Optimizer of the model.
+   :type optimizer: nnx.Optimizer or None
+   :param ema_optimizer: Optimizer of the exponential moving average of the model.
+   :type ema_optimizer: nnx.Optimizer or None
+   :param rngs: Random number generators of the training.
+   :type rngs: nnx.Rngs
+   :param rng_val: Key used for every validation.
+   :type rng_val: jax.Array
+   :param target: Number of weight updates at which this call of the training ends.
+   :type target: int
+   :param step: Weight updates completed.
+   :type step: int, optional
+   :param l_train: Smoothed training loss.
+   :type l_train: optional
+   :param min_val: Lowest validation loss so far.
+   :type min_val: optional
+   :param counter: Early-stopping counter.
+   :type counter: int, optional
+   :param loss_array: History of the training loss.
+   :type loss_array: list, optional
+   :param val_loss_array: History of the validation loss.
+   :type val_loss_array: list, optional
+   :param best_state: State of the model at its best validation. Only recorded with early
+                      stopping on, as is ``best_state_ema``.
+   :type best_state: nnx.State, optional
+   :param best_state_ema: State of the EMA model at its best validation.
+   :type best_state_ema: nnx.State, optional
+   :param stopped_early: Whether early stopping ended the training.
+   :type stopped_early: bool, optional
+   :param extended_from: The ``experiment_id`` whose training this one was extended from.
+   :type extended_from: int, optional
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+   .. py:attribute:: best_state
+      :type:  Optional[flax.nnx.State]
+      :value: None
+
+
+
+   .. py:attribute:: best_state_ema
+      :type:  Optional[flax.nnx.State]
+      :value: None
+
+
+
+   .. py:attribute:: counter
+      :type:  int
+      :value: 0
+
+
+
+   .. py:attribute:: ema_optimizer
+      :type:  Optional[flax.nnx.Optimizer]
+
+
+   .. py:attribute:: extended_from
+      :type:  Optional[int]
+      :value: None
+
+
+
+   .. py:property:: finished
+      :type: bool
+
+
+      
+      Whether there is nothing left to train in this call.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
+
+
+   .. py:attribute:: l_train
+      :type:  Any
+      :value: None
+
+
+
+   .. py:attribute:: loss_array
+      :type:  list
+      :value: []
+
+
+
+   .. py:attribute:: min_val
+      :type:  Any
+      :value: None
+
+
+
+   .. py:attribute:: optimizer
+      :type:  Optional[flax.nnx.Optimizer]
+
+
+   .. py:attribute:: rng_val
+      :type:  jax.Array
+
+
+   .. py:attribute:: rngs
+      :type:  flax.nnx.Rngs
+
+
+   .. py:attribute:: step
+      :type:  int
+      :value: 0
+
+
+
+   .. py:attribute:: stopped_early
+      :type:  bool
+      :value: False
+
+
+
+   .. py:attribute:: target
+      :type:  int
+
+
+   .. py:attribute:: val_loss_array
+      :type:  list
+      :value: []
+
+
+
+.. py:function:: batch_fingerprint(batch)
+
+   
+   Cheap summary of a batch, to notice that the data changed.
+
+   :param batch: A batch of data. Leaves that are not numeric arrays are ignored.
+   :type batch: pytree
+
+   :returns: ``[shape, sum]`` of every numeric array, JSON-serializable.
+   :rtype: list
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+.. py:function:: checkpoint_steps(folder)
+
+   
+   Steps of the finalized checkpoints in a folder.
+
+   Only folders named by a step alone count, as for the orbax manager.
+   ``ocp.utils.checkpoint_steps`` also takes others that end in a number, such
+   as ``old_1`` or ``plots_2026``.
+
+   :param folder: Folder that holds one checkpoint per step. It may be missing.
+   :type folder: str or os.PathLike
+
+   :returns: The steps, in increasing order.
+   :rtype: list of int
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+.. py:function:: decode_loader_state(encoded)
+
+   
+   Undo :func:`encode_loader_state`.
+
+   :param encoded: Result of :func:`encode_loader_state`.
+   :type encoded: dict
+
+   :returns: The state to give to the iterator's ``set_state``.
+   :rtype: bytes or object
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+.. py:function:: encode_loader_state(state)
+
+   
+   JSON-serializable form of the position of a data iterator.
+
+   :param state: What the iterator's ``get_state`` returned.
+   :type state: bytes or JSON-serializable object
+
+   :returns: Input of :func:`decode_loader_state`.
+   :rtype: dict
+
+   :raises TypeError, ValueError: If ``state`` is neither bytes nor JSON-serializable.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+.. py:function:: fingerprints_match(first, second)
+
+   
+   Whether two results of :func:`batch_fingerprint` describe the same batch.
+
+   :param first: The fingerprints to compare.
+   :type first: list
+   :param second: The fingerprints to compare.
+   :type second: list
+
+   :returns: True if the shapes are equal and the sums agree to a relative 1e-6; two
+             NaN sums count as equal.
+   :rtype: bool
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+.. py:function:: latest_training_step(checkpoint_dir, experiment_id)
+
+   
+   Step of the newest training checkpoint of an experiment.
+
+   Only the folder names are looked at; the checkpoint is not opened, so it is
+   not guaranteed to be readable.
+
+   :param checkpoint_dir: Checkpoint directory of the training.
+   :type checkpoint_dir: str or os.PathLike
+   :param experiment_id: Experiment the training belongs to.
+   :type experiment_id: int
+
+   :returns: Weight updates completed at the newest checkpoint, or None if there is
+             no training checkpoint of this experiment.
+   :rtype: int or None
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+.. py:function:: move_training_steps_aside(checkpoint_dir, experiment_id, steps)
+
+   
+   Move training checkpoints that could not be read out of the way.
+
+   Orbax skips every save up to the newest step in the folder, so they cannot
+   stay there. They are not deleted, as an error in reading may be temporary.
+   Call this before :func:`open_training_manager`, which lists the steps once.
+
+   :param checkpoint_dir: Checkpoint directory of the training.
+   :type checkpoint_dir: str or os.PathLike
+   :param experiment_id: Experiment the training belongs to.
+   :type experiment_id: int
+   :param steps: The steps to move.
+   :type steps: iterable of int
+
+   :returns: The new folders,
+             ``<checkpoint_dir>/training_damaged/<experiment_id>/<step>``, with
+             ``-1``, ``-2``, ... added if that name is taken.
+   :rtype: list of str
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+.. py:function:: open_training_manager(checkpoint_dir, experiment_id)
+
+   
+   Open the manager that writes the training checkpoints of an experiment.
+
+   Its two newest checkpoints are kept, and temporary folders left by a killed
+   job are removed. Those of other experiments are left alone.
+
+   :param checkpoint_dir: Checkpoint directory of the training.
+   :type checkpoint_dir: str or os.PathLike
+   :param experiment_id: Experiment the training belongs to.
+   :type experiment_id: int
+
+   :returns: The manager; the caller closes it.
+   :rtype: ocp.CheckpointManager
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+.. py:function:: read_training_checkpoint(checkpoint_dir, experiment_id, templates, *, optional = None, step = None, log = print)
+
+   
+   Read the newest readable training checkpoint of an experiment.
+
+   Nothing on disk is created or changed, and the states are not cast.
+
+   :param checkpoint_dir: Checkpoint directory of the training.
+   :type checkpoint_dir: str or os.PathLike
+   :param experiment_id: Experiment the training belongs to.
+   :type experiment_id: int
+   :param templates: The items to read, each with a state of the structure to restore into.
+   :type templates: dict of str to nnx.State
+   :param optional: Templates of items that a checkpoint may or may not hold. One that was
+                    saved must be readable; one that was not saved is left out of the result.
+   :type optional: dict of str to nnx.State, optional
+   :param step: Read this step only. By default the steps are tried from the newest down.
+   :type step: int, optional
+   :param log: Called with a message for every step that cannot be read.
+   :type log: callable, optional
+
+   :returns: * **step** (*int*) -- The step that was read.
+             * **states** (*dict of str to nnx.State*) -- The restored items.
+             * **progress** (*dict*) -- The stored bookkeeping.
+             * **damaged** (*list of int*) -- Steps newer than ``step`` that could not be read, newest first.
+
+   :raises FileNotFoundError: If the experiment has no training checkpoint, or none at ``step``.
+   :raises ValueError: If no checkpoint can be read with these templates, or if the newest one
+       that was looked at has a ``progress["version"]`` above
+       :data:`PROGRESS_VERSION`.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+.. py:function:: training_dir(checkpoint_dir, experiment_id)
+
+   
+   Folder of the training checkpoints of one experiment.
+
+   :param checkpoint_dir: Checkpoint directory of the training.
+   :type checkpoint_dir: str or os.PathLike
+   :param experiment_id: Experiment the training belongs to.
+   :type experiment_id: int
+
+   :returns: The absolute path of ``<checkpoint_dir>/training/<experiment_id>``.
+   :rtype: str
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+.. py:function:: write_training_checkpoint(manager, step, states, progress)
+
+   
+   Write one training checkpoint and wait until it is on disk.
+
+   :param manager: Manager from :func:`open_training_manager`.
+   :type manager: ocp.CheckpointManager
+   :param step: Weight updates completed.
+   :type step: int
+   :param states: The items to save.
+   :type states: dict of str to nnx.State
+   :param progress: JSON-serializable bookkeeping; non-finite floats are allowed. The names
+                    of the saved states are added to the stored copy under ``"items"``.
+   :type progress: dict
+
+   :raises RuntimeError: If orbax skipped the save, for example because a checkpoint with this or
+       a later step exists.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+.. py:data:: COMPARED_KEYS
+   :value: ('nsteps', 'warmup_steps', 'decay_transition', 'max_lr', 'min_lr', 'ema_decay', 'multistep',...
+
+
+.. py:data:: DAMAGED_DIR
+   :value: 'training_damaged'
+
+
+.. py:data:: PROGRESS_VERSION
+   :value: 1
+
+
+.. py:data:: TRAINING_DIR
+   :value: 'training'
+
+

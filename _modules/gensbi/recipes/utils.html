@@ -1230,6 +1230,12 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">    -------</span>
 <span class="sd">    training_config : dict</span>
 <span class="sd">        Parsed training configuration dictionary.</span>
+
+<span class="sd">    Raises</span>
+<span class="sd">    ------</span>
+<span class="sd">    ValueError</span>
+<span class="sd">        If the ``training`` section has ``extend_from``, which is an argument of</span>
+<span class="sd">        ``train`` and would have no effect here.</span>
 <span class="sd">    """</span>
     <span class="kn">import</span><span class="w"> </span><span class="nn">yaml</span>
 
@@ -1239,6 +1245,11 @@ window.runMermaid = runMermaid;</script>
     <span class="c1"># Training parameters</span>
     <span class="n">train_params</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"training"</span><span class="p">,</span> <span class="p">{})</span>
     <span class="n">multistep</span> <span class="o">=</span> <span class="n">train_params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"multistep"</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="k">if</span> <span class="s2">"extend_from"</span> <span class="ow">in</span> <span class="n">train_params</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">config_path</span><span class="si">}</span><span class="s2">: extend_from is not a config key. Give it to the "</span>
+            <span class="sa">f</span><span class="s2">"training instead: train(..., extend_from=</span><span class="si">{</span><span class="n">train_params</span><span class="p">[</span><span class="s1">'extend_from'</span><span class="p">]</span><span class="si">}</span><span class="s2">)"</span>
+        <span class="p">)</span>
 
     <span class="n">training_config</span> <span class="o">=</span> <span class="p">{</span>
         <span class="s2">"nsteps"</span><span class="p">:</span> <span class="n">train_params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"nsteps"</span><span class="p">,</span> <span class="mi">30000</span><span class="p">),</span>
@@ -1251,11 +1262,12 @@ window.runMermaid = runMermaid;</script>
         <span class="c1"># Optional method-specific parameters (override strategy defaults)</span>
         <span class="s2">"sigma_min"</span><span class="p">:</span> <span class="n">train_params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"sigma_min"</span><span class="p">,</span> <span class="mf">0.002</span><span class="p">),</span>
         <span class="s2">"sigma_max"</span><span class="p">:</span> <span class="n">train_params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"sigma_max"</span><span class="p">,</span> <span class="mf">80.0</span><span class="p">),</span>
-        <span class="c1"># Periodic intermediate checkpointing (see AbstractPipeline.train).</span>
-        <span class="c1"># Absent from the YAML -&gt; None here -&gt; train()'s</span>
-        <span class="c1"># `.get("save_every") or 0` keeps it off, unchanged behavior for</span>
-        <span class="c1"># every config that doesn't set it.</span>
+        <span class="c1"># Periodic intermediate checkpointing (see AbstractPipeline.train), in</span>
+        <span class="c1"># weight updates; save_every is an alias. Absent from the YAML -&gt; None</span>
+        <span class="c1"># here -&gt; off.</span>
+        <span class="s2">"checkpoint_every"</span><span class="p">:</span> <span class="n">train_params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"checkpoint_every"</span><span class="p">),</span>
         <span class="s2">"save_every"</span><span class="p">:</span> <span class="n">train_params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"save_every"</span><span class="p">),</span>
+        <span class="s2">"checkpoint_training"</span><span class="p">:</span> <span class="n">train_params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"checkpoint_training"</span><span class="p">,</span> <span class="kc">False</span><span class="p">),</span>
         <span class="c1"># Multi-device sharding (see AbstractPipeline.__init__). Absent -&gt;</span>
         <span class="c1"># None -&gt; single device and the "replicated" rule, as before.</span>
         <span class="s2">"mesh"</span><span class="p">:</span> <span class="n">train_params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"mesh"</span><span class="p">),</span>

@@ -384,6 +384,7 @@
 <li class="toctree-l1 has-children"><a class="reference internal" href="../advanced/index.html">Advanced Topics</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="../advanced/samplers.html">Samplers and Solvers</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../advanced/custom_models.html">Custom Models</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../advanced/custom_training.html">Custom Training</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../advanced/normalizing_flows.html">Normalizing Flows (experimental)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../advanced/methods_and_samplers.html">Methods and Samplers in GenSBI</a></li>
 </ul>
@@ -555,6 +556,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../api/gensbi/recipes/joint_pipeline/index.html">gensbi.recipes.joint_pipeline</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../api/gensbi/recipes/pipeline/index.html">gensbi.recipes.pipeline</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../api/gensbi/recipes/simformer/index.html">gensbi.recipes.simformer</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../api/gensbi/recipes/training_checkpoint/index.html">gensbi.recipes.training_checkpoint</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../api/gensbi/recipes/unconditional_pipeline/index.html">gensbi.recipes.unconditional_pipeline</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../api/gensbi/recipes/utils/index.html">gensbi.recipes.utils</a></li>
 </ul>
@@ -689,7 +691,7 @@ See <a class="reference external" href="/basics/troubleshooting#shape-mismatch-e
 <li><p><strong>Steps vs. Epochs</strong>: Training runs for a fixed number of weight updates (<code class="docutils literal notranslate"><span class="pre">nsteps</span></code>), not epochs. This is common in generative modeling where datasets (like simulation outputs) might be effectively infinite.</p></li>
 <li><p><strong>EMA (Exponential Moving Average)</strong>: The pipeline maintains a shadow copy of the model weights using EMA. This version is smoother and often yields better generation results. It is saved in a separate <code class="docutils literal notranslate"><span class="pre">checkpoints/ema</span></code> folder.</p></li>
 <li><p><strong>Early Stopping</strong>: Validation runs every <code class="docutils literal notranslate"><span class="pre">val_every</span></code> weight updates. If the validation loss is above <code class="docutils literal notranslate"><span class="pre">val_error_ratio</span></code> times the best validation loss at 11 validations in a row, training stops early and the weights (model and EMA) with the best validation loss are restored. This also applies if the 11th one is the last validation of the run. The model you passed to the pipeline is updated in place. While early stopping is on, one extra copy of the model and EMA weights is kept in memory.</p></li>
-<li><p><strong>Checkpointing</strong>: Models are automatically saved to the <code class="docutils literal notranslate"><span class="pre">checkpoints</span></code> directory. Both the latest training state and the EMA state are preserved. To share a trained model as a single file, see <a class="reference internal" href="inference.html"><span class="doc std std-doc">Sampling from a Weights File</span></a>.</p></li>
+<li><p><strong>Checkpointing</strong>: At the end of a training, the weights of the model and of its EMA copy are saved to the <code class="docutils literal notranslate"><span class="pre">checkpoints</span></code> directory. To share a trained model as a single file, see <a class="reference internal" href="inference.html"><span class="doc std std-doc">Sampling from a Weights File</span></a>. To continue a training in a later job, see <a class="reference internal" href="#splitting-a-training-across-jobs">Splitting a training across jobs</a>.</p></li>
 </ul>
 </section>
 <section id="data-preprocessing">
@@ -855,9 +857,17 @@ See <a class="reference external" href="/basics/troubleshooting#shape-mismatch-e
 <td><p><code class="docutils literal notranslate"><span class="pre">100</span></code></p></td>
 <td><p>How often to run validation.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">save_every</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">checkpoint_every</span></code></p></td>
 <td><p>unset (off)</p></td>
-<td><p>How often to save an intermediate checkpoint under <code class="docutils literal notranslate"><span class="pre">checkpoint_dir/wip</span></code>.</p></td>
+<td><p>How often to save an intermediate checkpoint: weights only under <code class="docutils literal notranslate"><span class="pre">checkpoint_dir/wip/&lt;experiment_id&gt;</span></code>, or the full training state under <code class="docutils literal notranslate"><span class="pre">checkpoint_dir/training/&lt;experiment_id&gt;</span></code> with <code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">save_every</span></code></p></td>
+<td><p>unset (off)</p></td>
+<td><p>The old name of <code class="docutils literal notranslate"><span class="pre">checkpoint_every</span></code>. Setting both to different values is an error.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p>Save what is needed to continue the training, and continue from it. See <a class="reference internal" href="#splitting-a-training-across-jobs">Splitting a training across jobs</a>.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">early_stopping</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">True</span></code></p></td>
@@ -867,9 +877,13 @@ See <a class="reference external" href="/basics/troubleshooting#shape-mismatch-e
 <td><p><code class="docutils literal notranslate"><span class="pre">1.3</span></code></p></td>
 <td><p>Threshold ratio of validation loss to best validation loss for incrementing the early-stopping counter.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">checkpoint_dir</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">experiment_id</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p>Integer label of the training. Each one has its own final model, training checkpoints and intermediate weights in <code class="docutils literal notranslate"><span class="pre">checkpoint_dir</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">checkpoint_dir</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">./checkpoints</span></code></p></td>
-<td><p>Directory to save model states. Created when something is first saved, or when training starts if <code class="docutils literal notranslate"><span class="pre">save_every</span></code> is set.</p></td>
+<td><p>Directory to save model states. Created when something is first saved, or when training starts if <code class="docutils literal notranslate"><span class="pre">checkpoint_every</span></code> or <code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code> is set. A URL such as <code class="docutils literal notranslate"><span class="pre">gs://...</span></code> is passed on to orbax for the final and the intermediate weights, which is not tested against a real bucket; <code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code> needs a folder on a file system.</p></td>
 </tr>
 </tbody>
 </table>
@@ -880,7 +894,7 @@ See <a class="reference external" href="/basics/troubleshooting#shape-mismatch-e
 <li><p><code class="docutils literal notranslate"><span class="pre">nsteps</span></code> (also <code class="docutils literal notranslate"><span class="pre">train(nsteps=...)</span></code>): weight updates.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">warmup_steps</span></code>: weight updates.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">val_every</span></code>: weight updates.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">save_every</span></code>: weight updates. Intermediate checkpoints are labelled with the weight-update index.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">checkpoint_every</span></code> (and <code class="docutils literal notranslate"><span class="pre">save_every</span></code>): weight updates. Intermediate checkpoints are labelled with the weight update (<code class="docutils literal notranslate"><span class="pre">wip</span></code>: its index, counted from 0; <code class="docutils literal notranslate"><span class="pre">training</span></code>: the number of updates completed).</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">decay_transition</span></code>: fraction of <code class="docutils literal notranslate"><span class="pre">nsteps</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">multistep</span></code>: mini-batches per weight update.</p></li>
 </ul>
@@ -947,6 +961,145 @@ See <a class="reference external" href="/basics/troubleshooting#shape-mismatch-e
 <p>Each file includes model architecture parameters, optimizer settings, and training hyperparameters. Use them as a starting point when configuring your own pipelines.</p>
 </section>
 </section>
+<section id="splitting-a-training-across-jobs">
+<h2>Splitting a training across jobs<a class="headerlink" href="#splitting-a-training-across-jobs" title="Link to this heading">#</a></h2>
+<p>A batch system caps the length of a job and can kill it at any moment. With <code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code> on, the pipeline saves everything needed to continue a training, and a later job that runs the same script continues it. It is off by default.</p>
+<p>Set these keys in the <code class="docutils literal notranslate"><span class="pre">training</span></code> section of the config file:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">training</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">nsteps</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">400000</span>
+<span class="w">  </span><span class="nt">checkpoint_every</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2000</span><span class="w">      </span><span class="c1"># weight updates; `save_every` stays as an alias</span>
+<span class="w">  </span><span class="nt">checkpoint_training</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span><span class="w">   </span><span class="c1"># the switch</span>
+</pre></div>
+</div>
+<p>Give every training its own <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code>: the same id continues its training, a new id starts a new one. Several trainings can share a <code class="docutils literal notranslate"><span class="pre">checkpoint_dir</span></code>. The script needs nothing else:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">flax</span><span class="w"> </span><span class="kn">import</span> <span class="n">nnx</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">gensbi.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">Flux1FlowPipeline</span>
+
+<span class="n">train_dataset</span> <span class="o">=</span> <span class="o">...</span>  <span class="c1"># as above</span>
+<span class="n">val_dataset</span> <span class="o">=</span> <span class="o">...</span>
+<span class="n">dim_obs</span> <span class="o">=</span> <span class="o">...</span>
+<span class="n">dim_cond</span> <span class="o">=</span> <span class="o">...</span>
+
+<span class="n">pipeline</span> <span class="o">=</span> <span class="n">Flux1FlowPipeline</span><span class="o">.</span><span class="n">init_pipeline_from_config</span><span class="p">(</span>
+    <span class="n">train_dataset</span><span class="p">,</span>
+    <span class="n">val_dataset</span><span class="p">,</span>
+    <span class="n">dim_obs</span><span class="p">,</span>
+    <span class="n">dim_cond</span><span class="p">,</span>
+    <span class="n">config_path</span><span class="o">=</span><span class="s2">"config.yaml"</span><span class="p">,</span>
+    <span class="n">checkpoint_dir</span><span class="o">=</span><span class="s2">"./checkpoints"</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="c1"># The first job starts the training, later jobs continue it</span>
+<span class="n">pipeline</span><span class="o">.</span><span class="n">train</span><span class="p">(</span><span class="n">rngs</span><span class="o">=</span><span class="n">nnx</span><span class="o">.</span><span class="n">Rngs</span><span class="p">(</span><span class="mi">0</span><span class="p">))</span>
+</pre></div>
+</div>
+<p>With a <code class="docutils literal notranslate"><span class="pre">training_config</span></code> dictionary, set the same keys in it. <code class="docutils literal notranslate"><span class="pre">train(...,</span> <span class="pre">checkpoint_training=True)</span></code> overrides the config value.</p>
+<p>A killed job loses at most <code class="docutils literal notranslate"><span class="pre">checkpoint_every</span></code> weight updates. Without <code class="docutils literal notranslate"><span class="pre">checkpoint_every</span></code>, the state is saved only at a planned stop and at the end of the training, so a killed job loses everything since the last of these. Set it.</p>
+<p>Keep the switch on in every job. With it off, <code class="docutils literal notranslate"><span class="pre">train()</span></code> raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> if the <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> has training checkpoints, because it would start again from step 0. The <code class="docutils literal notranslate"><span class="pre">wip</span></code> checkpoints of a run without the switch hold only weights and cannot be continued. The experimental VAE pipelines have their own loop and do not support <code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code>: they warn if it is on.</p>
+<section id="what-is-saved">
+<h3>What is saved<a class="headerlink" href="#what-is-saved" title="Link to this heading">#</a></h3>
+<p>Training checkpoints are written to <code class="docutils literal notranslate"><span class="pre">&lt;checkpoint_dir&gt;/training/&lt;experiment_id&gt;/</span></code>, one folder per step, labelled with the number of weight updates completed. The two newest are kept. Each holds:</p>
+<ul class="simple">
+<li><p>the weights of the model and of the EMA model;</p></li>
+<li><p>the state of the optimizer and of the EMA optimizer, including the position in the learning rate schedule;</p></li>
+<li><p>the state of the random number generators;</p></li>
+<li><p>with early stopping, the best weights so far;</p></li>
+<li><p>the loss history, the early-stopping bookkeeping, the compared settings (see below) and, if the training loader can tell it, its position.</p></li>
+</ul>
+<p>A training checkpoint is about 4-5 times the size of the model weights, and about 7 times with early stopping (<code class="docutils literal notranslate"><span class="pre">multistep</span> <span class="pre">&gt;</span> <span class="pre">1</span></code> adds one more, for the accumulated gradients). Plan disk space for three of them, as a new one is written before the oldest is removed. The last two stay there after the end of the training. Once the final checkpoint exists and you plan no extension, you can delete the folder.</p>
+<p>A trained model is still weights only: the final checkpoint and the safetensors export do not change. With <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> 1 and 2, <code class="docutils literal notranslate"><span class="pre">checkpoint_dir</span></code> looks like this:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">checkpoints</span><span class="o">/</span>
+    <span class="mi">1</span><span class="o">/</span>  <span class="mi">2</span><span class="o">/</span>                      <span class="n">final</span> <span class="n">models</span>
+    <span class="n">ema</span><span class="o">/</span><span class="mi">1</span><span class="o">/</span>  <span class="n">ema</span><span class="o">/</span><span class="mi">2</span><span class="o">/</span>              <span class="n">final</span> <span class="n">EMA</span> <span class="n">models</span>
+    <span class="n">training</span><span class="o">/</span><span class="mi">1</span><span class="o">/</span>  <span class="n">training</span><span class="o">/</span><span class="mi">2</span><span class="o">/</span>    <span class="n">training</span> <span class="n">checkpoints</span><span class="p">,</span> <span class="n">one</span> <span class="n">folder</span> <span class="n">per</span> <span class="n">step</span>
+    <span class="n">wip</span><span class="o">/</span><span class="mi">1</span><span class="o">/</span>  <span class="n">wip_ema</span><span class="o">/</span><span class="mi">1</span><span class="o">/</span>          <span class="n">intermediate</span> <span class="n">weights</span><span class="p">,</span> <span class="n">without</span> <span class="n">checkpoint_training</span>
+</pre></div>
+</div>
+</section>
+<section id="what-is-exact-after-a-resume">
+<h3>What is exact after a resume<a class="headerlink" href="#what-is-exact-after-a-resume" title="Link to this heading">#</a></h3>
+<p>A resumed training ends like an uninterrupted one: the same weights, EMA weights, optimizer state, loss history and early-stopping result, up to the usual run-to-run differences of the hardware. This holds if the code, the config and the data are the same, and if the loaders give the same batches:</p>
+<ul>
+<li><p><strong>Training loader.</strong> The position of a <code class="docutils literal notranslate"><span class="pre">grain</span></code> iterator (any iterator with <code class="docutils literal notranslate"><span class="pre">get_state</span></code> and <code class="docutils literal notranslate"><span class="pre">set_state</span></code>) is saved and set again. For any other loader the order of the data is up to you. You can seed its shuffle with the step at which the job starts:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">gensbi.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">latest_training_step</span>
+
+<span class="c1"># None if there is no training checkpoint yet</span>
+<span class="n">start</span> <span class="o">=</span> <span class="n">latest_training_step</span><span class="p">(</span><span class="s2">"./checkpoints"</span><span class="p">,</span> <span class="n">experiment_id</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span> <span class="ow">or</span> <span class="mi">0</span>
+<span class="n">train_dataset</span> <span class="o">=</span> <span class="n">make_loader</span><span class="p">(</span><span class="n">seed</span><span class="o">=</span><span class="n">start</span><span class="p">)</span>  <span class="c1"># your own loader</span>
+</pre></div>
+</div>
+<p>The run then does not repeat the data of the first job, but it is not identical to an uninterrupted run.</p>
+</li>
+<li><p><strong>Validation loader.</strong> Its first batch is the validation batch. If it differs from the one of the checkpoint, you get a warning: the best validation loss and the early-stopping counter refer to the old batch.</p></li>
+<li><p><strong>Random keys.</strong> The saved state of the generators replaces that of the <code class="docutils literal notranslate"><span class="pre">rngs</span></code> you pass, so the seed of a later job has no effect.</p></li>
+</ul>
+<p>A non-finite training loss at the time of a save raises a <code class="docutils literal notranslate"><span class="pre">RuntimeError</span></code>. Nothing is written, so the earlier checkpoints are kept. Check the data or lower the learning rate, then run the script again to continue from the last checkpoint.</p>
+</section>
+<section id="changing-settings-between-jobs">
+<h3>Changing settings between jobs<a class="headerlink" href="#changing-settings-between-jobs" title="Link to this heading">#</a></h3>
+<p>The settings of the current job are used. If the number of weight updates of the run, <code class="docutils literal notranslate"><span class="pre">nsteps</span></code>, <code class="docutils literal notranslate"><span class="pre">warmup_steps</span></code>, <code class="docutils literal notranslate"><span class="pre">decay_transition</span></code>, <code class="docutils literal notranslate"><span class="pre">max_lr</span></code>, <code class="docutils literal notranslate"><span class="pre">min_lr</span></code>, <code class="docutils literal notranslate"><span class="pre">ema_decay</span></code>, <code class="docutils literal notranslate"><span class="pre">multistep</span></code>, <code class="docutils literal notranslate"><span class="pre">val_every</span></code>, <code class="docutils literal notranslate"><span class="pre">val_error_ratio</span></code> or <code class="docutils literal notranslate"><span class="pre">early_stopping</span></code> differs from the checkpoint, you get one warning that lists the differences.</p>
+<p>On a finished run (see the next section) nothing is trained, so changed settings have no effect. The warning then says so. If only the length of the run changed, there is no warning.</p>
+<p><code class="docutils literal notranslate"><span class="pre">early_stopping</span></code> can be switched on between jobs. The best weights are then counted from the resume on.</p>
+<p>A change to the model, to the kind of optimizer (including <code class="docutils literal notranslate"><span class="pre">multistep</span></code> from 1 to more than 1, or back) or to the streams of <code class="docutils literal notranslate"><span class="pre">rngs</span></code> cannot be continued: <code class="docutils literal notranslate"><span class="pre">train()</span></code> raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> and leaves the checkpoints in place. To keep the trained weights, load them with <code class="docutils literal notranslate"><span class="pre">restore_intermediate()</span></code>, then set a new <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> in <code class="docutils literal notranslate"><span class="pre">pipeline.training_config</span></code> and call <code class="docutils literal notranslate"><span class="pre">train()</span></code>.</p>
+</section>
+<section id="finished-runs-and-extensions">
+<h3>Finished runs and extensions<a class="headerlink" href="#finished-runs-and-extensions" title="Link to this heading">#</a></h3>
+<p>A run is finished when it has reached <code class="docutils literal notranslate"><span class="pre">nsteps</span></code> (the argument of <code class="docutils literal notranslate"><span class="pre">train()</span></code>, else the config value) or when it stopped early. Calling <code class="docutils literal notranslate"><span class="pre">train()</span></code> on a finished run trains nothing: it loads the weights, writes the final checkpoint if it is missing (with <code class="docutils literal notranslate"><span class="pre">save_model=True</span></code>) and returns the loss history. So the same script can be resubmitted safely.</p>
+<p>To extend a run that reached its end, for example from 300k to 460k updates, raise <code class="docutils literal notranslate"><span class="pre">nsteps</span></code>, set a new <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> and name the old one in <code class="docutils literal notranslate"><span class="pre">extend_from</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">training</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">nsteps</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">460000</span><span class="w">       </span><span class="c1"># was 300000</span>
+<span class="w">  </span><span class="nt">experiment_id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2</span><span class="w">     </span><span class="c1"># was 1</span>
+<span class="w">  </span><span class="nt">checkpoint_every</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2000</span>
+<span class="w">  </span><span class="nt">checkpoint_training</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+</pre></div>
+</div>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">pipeline</span><span class="o">.</span><span class="n">train</span><span class="p">(</span><span class="n">rngs</span><span class="o">=</span><span class="n">nnx</span><span class="o">.</span><span class="n">Rngs</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">extend_from</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>The training continues from the newest training checkpoint of experiment 1. Its new checkpoints and its final model are saved under experiment 2, and nothing of experiment 1 is changed. The warning about the changed settings is expected.</p>
+<ul class="simple">
+<li><p><strong>Resubmit the same script.</strong> Once experiment 2 has a training checkpoint of its own, it is continued from there and <code class="docutils literal notranslate"><span class="pre">extend_from</span></code> is ignored, with a line in the log. If experiment 2 is a training that did not start from experiment 1, you get a warning: use another <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code>. Keep <code class="docutils literal notranslate"><span class="pre">extend_from</span></code> in the script: without it, a job killed before the first checkpoint of experiment 2 would start a new training.</p></li>
+<li><p><strong>Not in the config file.</strong> <code class="docutils literal notranslate"><span class="pre">extend_from</span></code> is an argument of <code class="docutils literal notranslate"><span class="pre">train()</span></code>. A config file with this key raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>.</p></li>
+<li><p><strong>Data.</strong> If you seed your own loader with <code class="docutils literal notranslate"><span class="pre">latest_training_step</span></code>, use the step of experiment 1 as long as experiment 2 has none.</p></li>
+<li><p><strong>Branches.</strong> Experiment 1 may also be unfinished. Both can then be trained on.</p></li>
+<li><p><strong>What cannot be extended.</strong> <code class="docutils literal notranslate"><span class="pre">train()</span></code> raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> if experiment 1 has no training checkpoint, stopped early, or has already reached <code class="docutils literal notranslate"><span class="pre">nsteps</span></code>. In the first two cases, load its weights and start a new training. So keep its <code class="docutils literal notranslate"><span class="pre">training/1/</span></code> folder until you have extended it.</p></li>
+</ul>
+<p><strong>The learning rate jumps back up.</strong> The schedule is laid out from <code class="docutils literal notranslate"><span class="pre">training_config[&quot;nsteps&quot;]</span></code>. A run that has reached the end of its schedule has decayed to <code class="docutils literal notranslate"><span class="pre">min_lr</span></code>, but in the schedule of 460k updates, step 300k is still before the decay (with <code class="docutils literal notranslate"><span class="pre">decay_transition:</span> <span class="pre">0.8</span></code>, the decay starts at 368k). So the extension goes back to <code class="docutils literal notranslate"><span class="pre">max_lr</span></code> and decays again. The loss may rise at first, and the result is not that of a 460k run trained in one go. If you want to stay at <code class="docutils literal notranslate"><span class="pre">min_lr</span></code>, leave <code class="docutils literal notranslate"><span class="pre">training_config[&quot;nsteps&quot;]</span></code> as it was and give the new length to the call instead: <code class="docutils literal notranslate"><span class="pre">pipeline.train(rngs,</span> <span class="pre">nsteps=460_000)</span></code>. Every later job of the extension must pass the same value.</p>
+<p>A run that stopped early is finished for good, also if the patience ran out on its last update. Neither a larger <code class="docutils literal notranslate"><span class="pre">nsteps</span></code> nor <code class="docutils literal notranslate"><span class="pre">extend_from</span></code> continues it. To train it further, load its weights (<code class="docutils literal notranslate"><span class="pre">restore_model()</span></code> or <code class="docutils literal notranslate"><span class="pre">restore_intermediate()</span></code>), set a new <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> in <code class="docutils literal notranslate"><span class="pre">pipeline.training_config</span></code> and call <code class="docutils literal notranslate"><span class="pre">train()</span></code> without <code class="docutils literal notranslate"><span class="pre">extend_from</span></code>. This starts a new run from these weights.</p>
+<p><strong>Final models are never overwritten.</strong> If there is already a final model under the <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code>:</p>
+<ul class="simple">
+<li><p>With <code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code> on, <code class="docutils literal notranslate"><span class="pre">train()</span></code> raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> before it trains, unless the run is finished or you pass <code class="docutils literal notranslate"><span class="pre">save_model=False</span></code>. Use a new <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> (with <code class="docutils literal notranslate"><span class="pre">extend_from</span></code> for an extension), or remove the old model, also under <code class="docutils literal notranslate"><span class="pre">ema/</span></code>. A finished run prints that the existing model is kept. If a job was killed between saving the model and the EMA model, the finished run adds the missing one, but only if the other one holds its own weights; otherwise it warns and writes nothing.</p></li>
+<li><p>With it off, you get a warning before the training. The training runs, but its model is not saved at the end, with a second warning.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">save_model()</span></code> keeps the old model and warns. The ids can be saved in any order.</p></li>
+</ul>
+</section>
+<section id="stopping-at-a-chosen-step">
+<h3>Stopping at a chosen step<a class="headerlink" href="#stopping-at-a-chosen-step" title="Link to this heading">#</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">stop_at</span></code> stops the training after that many weight updates in total, counting those of earlier jobs, for example to look at the partly trained model:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">pipeline</span><span class="o">.</span><span class="n">train</span><span class="p">(</span><span class="n">nnx</span><span class="o">.</span><span class="n">Rngs</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">stop_at</span><span class="o">=</span><span class="mi">100_000</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>The pipeline is then ready for sampling, and no final checkpoint is written. Call <code class="docutils literal notranslate"><span class="pre">train()</span></code> without <code class="docutils literal notranslate"><span class="pre">stop_at</span></code> to continue. <code class="docutils literal notranslate"><span class="pre">stop_at</span></code> needs <code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code>, must be below the length of the run and cannot be below the step already reached. An extension with <code class="docutils literal notranslate"><span class="pre">stop_at</span></code> equal to the step already reached trains nothing and writes nothing for the new <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code>.</p>
+<p>After <code class="docutils literal notranslate"><span class="pre">train()</span></code>, <code class="docutils literal notranslate"><span class="pre">pipeline.train_state</span></code> holds the state of the training; its <code class="docutils literal notranslate"><span class="pre">step</span></code>, <code class="docutils literal notranslate"><span class="pre">finished</span></code> and <code class="docutils literal notranslate"><span class="pre">stopped_early</span></code> tell a planned stop from a finished run. With <code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code> on, it keeps the optimizer (and with early stopping the best weights) in memory. Set <code class="docutils literal notranslate"><span class="pre">pipeline.train_state</span> <span class="pre">=</span> <span class="pre">None</span></code> to free that memory, for example before sampling a large model. Without the switch these are dropped when <code class="docutils literal notranslate"><span class="pre">train()</span></code> ends, also if it is interrupted.</p>
+<p>With the switch on, the pipeline also keeps the validation batch in memory and uses the same one in every later call. A validation loader that you replace in the same pipeline object is therefore ignored: build a new pipeline to validate on other data.</p>
+</section>
+<section id="loading-the-weights-of-an-unfinished-run">
+<h3>Loading the weights of an unfinished run<a class="headerlink" href="#loading-the-weights-of-an-unfinished-run" title="Link to this heading">#</a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">pipeline</span><span class="o">.</span><span class="n">restore_intermediate</span><span class="p">()</span>           <span class="c1"># the newest intermediate checkpoint</span>
+<span class="n">pipeline</span><span class="o">.</span><span class="n">export_safetensors</span><span class="p">(</span><span class="s2">"model.safetensors"</span><span class="p">)</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">restore_intermediate</span></code> loads the model and EMA weights of the current <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> from <code class="docutils literal notranslate"><span class="pre">training/&lt;experiment_id&gt;/</span></code>, or from <code class="docutils literal notranslate"><span class="pre">wip/&lt;experiment_id&gt;/</span></code> if there is no training checkpoint. It works on a pipeline built without data loaders. A step that a killed job saved only in <code class="docutils literal notranslate"><span class="pre">wip/</span></code> and not in <code class="docutils literal notranslate"><span class="pre">wip_ema/</span></code> is skipped.</p>
+<p>Earlier GenSBI versions wrote the intermediate weights of all experiments directly into <code class="docutils literal notranslate"><span class="pre">wip/</span></code> and <code class="docutils literal notranslate"><span class="pre">wip_ema/</span></code>. These are read if the <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> has no others, and a line is printed, as they do not tell their <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code>. A new training leaves them alone. If the step of one of them equals the <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code>, a training with <code class="docutils literal notranslate"><span class="pre">checkpoint_every</span></code> and without <code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code> raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>: move the old checkpoint away or use another id.</p>
+</section>
+<section id="unreadable-checkpoints">
+<h3>Unreadable checkpoints<a class="headerlink" href="#unreadable-checkpoints" title="Link to this heading">#</a></h3>
+<p>If the newest training checkpoint cannot be read, the training continues from the one before it. The unreadable one is not deleted: it is moved to <code class="docutils literal notranslate"><span class="pre">&lt;checkpoint_dir&gt;/training_damaged/&lt;experiment_id&gt;/</span></code>, with a warning. Nothing cleans that folder, and each entry is a full checkpoint, so delete what you do not need.</p>
+<p>The read error may have been temporary, for example a file system problem or not enough memory. If an entry turns out to be readable and you want to continue from it, remove the newer checkpoints in <code class="docutils literal notranslate"><span class="pre">training/&lt;experiment_id&gt;/</span></code> and move it back there under its step number.</p>
+<p>An extension moves nothing: if it has to use an older checkpoint of the training in <code class="docutils literal notranslate"><span class="pre">extend_from</span></code>, you get a warning and the unreadable one stays where it is.</p>
+<p>If no checkpoint can be read, <code class="docutils literal notranslate"><span class="pre">train()</span></code> raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> and nothing is moved.</p>
+</section>
+</section>
 <section id="best-practices">
 <h2>Best Practices<a class="headerlink" href="#best-practices" title="Link to this heading">#</a></h2>
 <section id="prefer-flow-matching-over-diffusion">
@@ -971,7 +1124,7 @@ See <a class="reference external" href="/basics/troubleshooting#shape-mismatch-e
 <li><p>Set <code class="docutils literal notranslate"><span class="pre">training_config[&quot;multistep&quot;]</span> <span class="pre">=</span> <span class="pre">8</span></code>.</p></li>
 <li><p><strong>Effective Batch Size</strong> = <span class="math notranslate nohighlight">\(128 \times 8 = 1024\)</span>.</p></li>
 </ul>
-<p>Nothing else in the config needs changing. <code class="docutils literal notranslate"><span class="pre">nsteps</span></code>, <code class="docutils literal notranslate"><span class="pre">warmup_steps</span></code>, <code class="docutils literal notranslate"><span class="pre">val_every</span></code> and <code class="docutils literal notranslate"><span class="pre">save_every</span></code> count weight updates, so <code class="docutils literal notranslate"><span class="pre">multistep=8</span></code> gives the same number of weight updates and the same learning rate schedule on 8 times the data. The loop draws <code class="docutils literal notranslate"><span class="pre">nsteps</span> <span class="pre">*</span> <span class="pre">multistep</span></code> mini-batches from the training loader, and the progress bar counts mini-batches.</p>
+<p>Nothing else in the config needs changing. <code class="docutils literal notranslate"><span class="pre">nsteps</span></code>, <code class="docutils literal notranslate"><span class="pre">warmup_steps</span></code>, <code class="docutils literal notranslate"><span class="pre">val_every</span></code> and <code class="docutils literal notranslate"><span class="pre">checkpoint_every</span></code> count weight updates, so <code class="docutils literal notranslate"><span class="pre">multistep=8</span></code> gives the same number of weight updates and the same learning rate schedule on 8 times the data. The loop draws <code class="docutils literal notranslate"><span class="pre">nsteps</span> <span class="pre">*</span> <span class="pre">multistep</span></code> mini-batches from the training loader, and the progress bar counts mini-batches.</p>
 </section>
 </section>
 <section id="multi-device-training">
@@ -1007,7 +1160,7 @@ See <a class="reference external" href="/basics/troubleshooting#shape-mismatch-e
 <p>If the options provided by <code class="docutils literal notranslate"><span class="pre">training_config</span></code> aren’t enough, you can subclass the pipeline to modify internal logic.</p>
 <section id="customizing-the-optimizer">
 <h3>Customizing the Optimizer<a class="headerlink" href="#customizing-the-optimizer" title="Link to this heading">#</a></h3>
-<p>Override <code class="docutils literal notranslate"><span class="pre">_get_optimizer</span></code> to change the optimization algorithm or schedule.</p>
+<p>Override <code class="docutils literal notranslate"><span class="pre">_get_optimizer</span></code> to change the optimization algorithm or schedule. <a class="reference internal" href="#splitting-a-training-across-jobs">Resuming a training</a> works unchanged.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">optax</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">flax</span><span class="w"> </span><span class="kn">import</span> <span class="n">nnx</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">gensbi.recipes.flux1</span><span class="w"> </span><span class="kn">import</span> <span class="n">Flux1FlowPipeline</span>
@@ -1043,191 +1196,8 @@ See <a class="reference external" href="/basics/troubleshooting#shape-mismatch-e
 </section>
 <section id="writing-a-new-training-loop">
 <h3>Writing a New Training Loop<a class="headerlink" href="#writing-a-new-training-loop" title="Link to this heading">#</a></h3>
-<p>If you need to change how batches are processed or add custom logging, override the <code class="docutils literal notranslate"><span class="pre">train</span></code> method. The code below is the loop of <code class="docutils literal notranslate"><span class="pre">AbstractPipeline.train</span></code>, with some comments shortened.</p>
-<p>The step counts are weight updates, while <code class="docutils literal notranslate"><span class="pre">j</span></code> counts mini-batches, so validation, EMA updates and intermediate checkpoints run only on the last mini-batch of each group of <code class="docutils literal notranslate"><span class="pre">multistep</span></code>. Keep the best weights with <code class="docutils literal notranslate"><span class="pre">_snapshot_state</span></code>: <code class="docutils literal notranslate"><span class="pre">nnx.state(self.model)</span></code> alone returns the live variables, which keep changing as the model trains.</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">shutil</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Tuple</span>
-
-<span class="kn">import</span><span class="w"> </span><span class="nn">orbax.checkpoint</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ocp</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">flax</span><span class="w"> </span><span class="kn">import</span> <span class="n">nnx</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">tqdm</span><span class="w"> </span><span class="kn">import</span> <span class="n">tqdm</span>
-
-<span class="kn">from</span><span class="w"> </span><span class="nn">gensbi.recipes.pipeline</span><span class="w"> </span><span class="kn">import</span> <span class="n">_snapshot_state</span><span class="p">,</span> <span class="n">ema_step</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">gensbi.recipes.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_colored_value</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">gensbi.sharding</span><span class="w"> </span><span class="kn">import</span> <span class="n">mesh_context</span>
-
-<span class="k">def</span><span class="w"> </span><span class="nf">train</span><span class="p">(</span>
-    <span class="bp">self</span><span class="p">,</span> <span class="n">rngs</span><span class="p">:</span> <span class="n">nnx</span><span class="o">.</span><span class="n">Rngs</span><span class="p">,</span> <span class="n">nsteps</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">save_model</span><span class="o">=</span><span class="kc">True</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">,</span> <span class="nb">list</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">"""</span>
-<span class="sd">    Run the training loop for the model.</span>
-<span class="sd">    """</span>
-    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">train_dataset_iter</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">val_dataset_iter</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="s2">"train() needs data loaders, but this pipeline was built with "</span>
-            <span class="s2">"train_dataset=None or val_dataset=None (inference only)."</span>
-        <span class="p">)</span>
-
-    <span class="n">optimizer</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_optimizer</span><span class="p">()</span>
-    <span class="n">ema_optimizer</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_ema_optimizer</span><span class="p">()</span>
-    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">mesh</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="c1"># Optimizer state normally inherits the parameters' placement</span>
-        <span class="c1"># (optax zeros_like); this catches transforms that allocate with</span>
-        <span class="c1"># jnp.zeros(shape) instead.</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_shard</span><span class="p">(</span><span class="n">optimizer</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_shard</span><span class="p">(</span><span class="n">ema_optimizer</span><span class="p">)</span>
-
-    <span class="c1"># The best weights so far. Only early stopping uses them, and they keep a</span>
-    <span class="c1"># second copy of the parameters in memory.</span>
-    <span class="n">early_stopping</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"early_stopping"</span><span class="p">]</span>
-    <span class="n">best_state</span> <span class="o">=</span> <span class="n">best_state_ema</span> <span class="o">=</span> <span class="kc">None</span>
-    <span class="k">if</span> <span class="n">early_stopping</span><span class="p">:</span>
-        <span class="n">best_state</span> <span class="o">=</span> <span class="n">_snapshot_state</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">)</span>
-        <span class="n">best_state_ema</span> <span class="o">=</span> <span class="n">_snapshot_state</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ema_model</span><span class="p">)</span>
-
-    <span class="n">loss_fn</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_loss_fn</span><span class="p">()</span>
-
-    <span class="n">train_step</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_train_step_fn</span><span class="p">(</span><span class="n">loss_fn</span><span class="p">)</span>
-    <span class="n">val_step</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_val_step_fn</span><span class="p">(</span><span class="n">loss_fn</span><span class="p">)</span>
-
-    <span class="n">rng_val</span> <span class="o">=</span> <span class="n">rngs</span><span class="o">.</span><span class="n">val_step</span><span class="p">()</span>
-    <span class="n">batch_val</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prepare_batch</span><span class="p">(</span><span class="nb">next</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">val_dataset_iter</span><span class="p">),</span> <span class="s2">"validation"</span><span class="p">)</span>
-    <span class="c1"># Same mesh context as the loop below, so val_step compiles once.</span>
-    <span class="k">with</span> <span class="n">mesh_context</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">mesh</span><span class="p">):</span>
-        <span class="n">min_val</span> <span class="o">=</span> <span class="n">val_step</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">batch_val</span><span class="p">,</span> <span class="n">rng_val</span><span class="p">)</span>
-
-    <span class="n">val_error_ratio</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"val_error_ratio"</span><span class="p">,</span> <span class="mf">1.3</span><span class="p">)</span>
-    <span class="n">counter</span> <span class="o">=</span> <span class="mi">0</span>
-    <span class="n">cmax</span> <span class="o">=</span> <span class="mi">10</span>
-
-    <span class="n">loss_array</span> <span class="o">=</span> <span class="p">[]</span>
-    <span class="n">val_loss_array</span> <span class="o">=</span> <span class="p">[]</span>
-
-    <span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">train</span><span class="p">()</span>
-    <span class="bp">self</span><span class="o">.</span><span class="n">ema_model</span><span class="o">.</span><span class="n">train</span><span class="p">()</span>
-
-    <span class="k">if</span> <span class="n">nsteps</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">nsteps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"nsteps"</span><span class="p">]</span>
-    <span class="n">val_every</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"val_every"</span><span class="p">]</span>
-
-    <span class="n">experiment_id</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"experiment_id"</span><span class="p">]</span>
-
-    <span class="c1"># Periodic intermediate checkpoints, in `wip` / `wip_ema` (off by default)</span>
-    <span class="n">save_every</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"save_every"</span><span class="p">)</span> <span class="ow">or</span> <span class="mi">0</span>
-    <span class="n">intermediate_manager</span> <span class="o">=</span> <span class="kc">None</span>
-    <span class="n">intermediate_manager_ema</span> <span class="o">=</span> <span class="kc">None</span>
-    <span class="k">if</span> <span class="n">save_every</span><span class="p">:</span>
-        <span class="n">wip_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"checkpoint_dir"</span><span class="p">],</span> <span class="s2">"wip"</span><span class="p">)</span>
-        <span class="n">wip_dir_ema</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"checkpoint_dir"</span><span class="p">],</span> <span class="s2">"wip_ema"</span><span class="p">)</span>
-
-        <span class="c1"># Clear intermediates left by an earlier attempt</span>
-        <span class="n">stale_steps</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="p">[</span><span class="n">d</span> <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">os</span><span class="o">.</span><span class="n">listdir</span><span class="p">(</span><span class="n">wip_dir</span><span class="p">)</span> <span class="k">if</span> <span class="n">d</span><span class="o">.</span><span class="n">isdigit</span><span class="p">()]</span>
-            <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">isdir</span><span class="p">(</span><span class="n">wip_dir</span><span class="p">)</span> <span class="k">else</span> <span class="p">[]</span>
-        <span class="p">)</span>
-        <span class="k">if</span> <span class="n">stale_steps</span><span class="p">:</span>
-            <span class="n">shutil</span><span class="o">.</span><span class="n">rmtree</span><span class="p">(</span><span class="n">wip_dir</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">isdir</span><span class="p">(</span><span class="n">wip_dir_ema</span><span class="p">):</span>
-                <span class="n">shutil</span><span class="o">.</span><span class="n">rmtree</span><span class="p">(</span><span class="n">wip_dir_ema</span><span class="p">)</span>
-            <span class="n">tqdm</span><span class="o">.</span><span class="n">write</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">"clearing </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">stale_steps</span><span class="p">)</span><span class="si">}</span><span class="s2"> stale intermediate "</span>
-                <span class="s2">"checkpoints from a previous attempt"</span>
-            <span class="p">)</span>
-
-        <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">wip_dir</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-        <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">wip_dir_ema</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-        <span class="n">intermediate_manager</span> <span class="o">=</span> <span class="n">ocp</span><span class="o">.</span><span class="n">CheckpointManager</span><span class="p">(</span>
-            <span class="n">wip_dir</span><span class="p">,</span>
-            <span class="n">options</span><span class="o">=</span><span class="n">ocp</span><span class="o">.</span><span class="n">CheckpointManagerOptions</span><span class="p">(</span>
-                <span class="n">max_to_keep</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
-                <span class="n">keep_checkpoints_without_metrics</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-                <span class="n">create</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-            <span class="p">),</span>
-        <span class="p">)</span>
-        <span class="n">intermediate_manager_ema</span> <span class="o">=</span> <span class="n">ocp</span><span class="o">.</span><span class="n">CheckpointManager</span><span class="p">(</span>
-            <span class="n">wip_dir_ema</span><span class="p">,</span>
-            <span class="n">options</span><span class="o">=</span><span class="n">ocp</span><span class="o">.</span><span class="n">CheckpointManagerOptions</span><span class="p">(</span>
-                <span class="n">max_to_keep</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
-                <span class="n">keep_checkpoints_without_metrics</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-                <span class="n">create</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-            <span class="p">),</span>
-        <span class="p">)</span>
-
-    <span class="n">multistep</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">training_config</span><span class="p">[</span><span class="s2">"multistep"</span><span class="p">]</span>
-    <span class="n">pbar</span> <span class="o">=</span> <span class="n">tqdm</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="n">nsteps</span> <span class="o">*</span> <span class="n">multistep</span><span class="p">))</span>  <span class="c1"># counts mini-batches</span>
-    <span class="n">l_train</span> <span class="o">=</span> <span class="kc">None</span>
-    <span class="n">ratio</span> <span class="o">=</span> <span class="mi">0</span>  <span class="c1"># initialize ratio</span>
-    <span class="n">l_val</span> <span class="o">=</span> <span class="n">min_val</span>  <span class="c1"># initialize l_val</span>
-
-    <span class="k">try</span><span class="p">:</span>
-        <span class="c1"># The loop runs under the mesh (jax.set_mesh) so sharding</span>
-        <span class="c1"># constraints inside jitted steps resolve; a no-op without one.</span>
-        <span class="k">with</span> <span class="n">mesh_context</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">mesh</span><span class="p">):</span>
-            <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">pbar</span><span class="p">:</span>
-                <span class="n">u</span> <span class="o">=</span> <span class="n">j</span> <span class="o">//</span> <span class="n">multistep</span>  <span class="c1"># weight update this iteration belongs to</span>
-                <span class="n">end_of_group</span> <span class="o">=</span> <span class="p">(</span><span class="n">j</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">%</span> <span class="n">multistep</span> <span class="o">==</span> <span class="mi">0</span>  <span class="c1"># the update is applied now</span>
-
-                <span class="n">batch</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prepare_batch</span><span class="p">(</span><span class="nb">next</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">train_dataset_iter</span><span class="p">),</span> <span class="s2">"train"</span><span class="p">)</span>
-
-                <span class="n">loss</span> <span class="o">=</span> <span class="n">train_step</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">optimizer</span><span class="p">,</span> <span class="n">batch</span><span class="p">,</span> <span class="n">rngs</span><span class="o">.</span><span class="n">train_step</span><span class="p">())</span>
-                <span class="c1"># update the parameters ema</span>
-                <span class="k">if</span> <span class="n">end_of_group</span><span class="p">:</span>
-                    <span class="n">ema_step</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ema_model</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">ema_optimizer</span><span class="p">)</span>
-
-                <span class="n">decay</span> <span class="o">=</span> <span class="mf">0.99</span>
-
-                <span class="k">if</span> <span class="n">j</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-                    <span class="n">l_train</span> <span class="o">=</span> <span class="n">loss</span>
-                <span class="k">else</span><span class="p">:</span>
-                    <span class="n">l_train</span> <span class="o">=</span> <span class="n">decay</span> <span class="o">*</span> <span class="n">l_train</span> <span class="o">+</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">decay</span><span class="p">)</span> <span class="o">*</span> <span class="n">loss</span>
-
-                <span class="k">if</span> <span class="n">end_of_group</span> <span class="ow">and</span> <span class="n">u</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">u</span> <span class="o">%</span> <span class="n">val_every</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-                    <span class="n">l_val</span><span class="p">,</span> <span class="n">ratio</span><span class="p">,</span> <span class="n">min_val</span><span class="p">,</span> <span class="n">best_state</span><span class="p">,</span> <span class="n">best_state_ema</span><span class="p">,</span> <span class="n">counter</span> <span class="o">=</span> <span class="p">(</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">_run_validation</span><span class="p">(</span>
-                            <span class="n">val_step</span><span class="p">,</span> <span class="n">batch_val</span><span class="p">,</span> <span class="n">rng_val</span><span class="p">,</span> <span class="n">min_val</span><span class="p">,</span>
-                            <span class="n">best_state</span><span class="p">,</span> <span class="n">best_state_ema</span><span class="p">,</span> <span class="n">counter</span><span class="p">,</span> <span class="n">val_error_ratio</span><span class="p">,</span>
-                            <span class="n">loss_array</span><span class="p">,</span> <span class="n">val_loss_array</span><span class="p">,</span> <span class="n">l_train</span><span class="p">,</span>
-                        <span class="p">)</span>
-                    <span class="p">)</span>
-
-                <span class="k">if</span> <span class="n">end_of_group</span> <span class="ow">and</span> <span class="n">save_every</span> <span class="ow">and</span> <span class="n">u</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">u</span> <span class="o">%</span> <span class="n">save_every</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-                    <span class="bp">self</span><span class="o">.</span><span class="n">_save_intermediate_checkpoint</span><span class="p">(</span>
-                        <span class="n">intermediate_manager</span><span class="p">,</span> <span class="n">intermediate_manager_ema</span><span class="p">,</span> <span class="n">u</span>
-                    <span class="p">)</span>
-
-                <span class="c1"># print stats</span>
-                <span class="k">if</span> <span class="n">j</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">j</span> <span class="o">%</span> <span class="mi">10</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-                    <span class="n">pbar</span><span class="o">.</span><span class="n">set_postfix</span><span class="p">(</span>
-                        <span class="n">loss</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">l_train</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-                        <span class="n">ratio</span><span class="o">=</span><span class="n">get_colored_value</span><span class="p">(</span><span class="n">ratio</span><span class="p">,</span> <span class="n">thresholds</span><span class="o">=</span><span class="p">(</span><span class="mf">1.1</span><span class="p">,</span> <span class="mf">1.3</span><span class="p">)),</span>
-                        <span class="n">counter</span><span class="o">=</span><span class="n">counter</span><span class="p">,</span>
-                        <span class="n">val_loss</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">l_val</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-                    <span class="p">)</span>
-
-                <span class="k">if</span> <span class="n">counter</span> <span class="o">&gt;</span> <span class="n">cmax</span> <span class="ow">and</span> <span class="n">early_stopping</span><span class="p">:</span>
-                    <span class="nb">print</span><span class="p">(</span><span class="s2">"Early stopping"</span><span class="p">)</span>
-                    <span class="bp">self</span><span class="o">.</span><span class="n">_restore_best_state</span><span class="p">(</span><span class="n">best_state</span><span class="p">,</span> <span class="n">best_state_ema</span><span class="p">)</span>
-                    <span class="k">break</span>
-    <span class="k">finally</span><span class="p">:</span>
-        <span class="c1"># Runs on normal completion, early-stopping break, and any</span>
-        <span class="c1"># exception raised out of the loop, so a long-lived manager is</span>
-        <span class="c1"># never left open (and its writer thread pending) on a crash.</span>
-        <span class="k">if</span> <span class="n">intermediate_manager</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">intermediate_manager</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
-            <span class="n">intermediate_manager_ema</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
-
-    <span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">eval</span><span class="p">()</span>
-    <span class="bp">self</span><span class="o">.</span><span class="n">ema_model</span><span class="o">.</span><span class="n">eval</span><span class="p">()</span>
-
-    <span class="k">if</span> <span class="n">save_model</span><span class="p">:</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">save_model</span><span class="p">(</span><span class="n">experiment_id</span><span class="p">)</span>
-
-    <span class="bp">self</span><span class="o">.</span><span class="n">_wrap_model</span><span class="p">()</span>
-
-    <span class="k">return</span> <span class="n">loss_array</span><span class="p">,</span> <span class="n">val_loss_array</span>
-</pre></div>
-</div>
+<p>If you need to change how batches are processed or add custom logging, override the <code class="docutils literal notranslate"><span class="pre">train</span></code> method. <a class="reference internal" href="../advanced/custom_training.html"><span class="doc std std-doc">Custom Training</span></a> shows a short loop that can be resumed, built on the same methods as <code class="docutils literal notranslate"><span class="pre">AbstractPipeline.train</span></code>; the full loop is in <a class="reference external" href="https://github.com/aurelio-amerio/GenSBI/blob/main/src/gensbi/recipes/pipeline.py"><code class="docutils literal notranslate"><span class="pre">recipes/pipeline.py</span></code></a>.</p>
+<p>The step counts are weight updates, not mini-batches, so validation, EMA updates and checkpoints run only after the last mini-batch of each group of <code class="docutils literal notranslate"><span class="pre">multistep</span></code>. Keep the best weights with <code class="docutils literal notranslate"><span class="pre">_snapshot_state</span></code>: <code class="docutils literal notranslate"><span class="pre">nnx.state(self.model)</span></code> alone returns the live variables, which keep changing as the model trains. For early stopping, <code class="docutils literal notranslate"><span class="pre">_run_validation</span></code> does a validation step and updates the best weights and the patience counter, and <code class="docutils literal notranslate"><span class="pre">_restore_best_state</span></code> puts the best weights back into the models.</p>
 </section>
 </section>
 <section id="further-help">
@@ -1295,6 +1265,16 @@ See <a class="reference external" href="/basics/troubleshooting#shape-mismatch-e
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#default-configuration-keys">Default Configuration Keys</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#modifying-the-configuration">Modifying the Configuration</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#example-configuration-files">Example Configuration Files</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#splitting-a-training-across-jobs">Splitting a training across jobs</a><ul class="nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-is-saved">What is saved</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-is-exact-after-a-resume">What is exact after a resume</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#changing-settings-between-jobs">Changing settings between jobs</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#finished-runs-and-extensions">Finished runs and extensions</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#stopping-at-a-chosen-step">Stopping at a chosen step</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#loading-the-weights-of-an-unfinished-run">Loading the weights of an unfinished run</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#unreadable-checkpoints">Unreadable checkpoints</a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#best-practices">Best Practices</a><ul class="nav section-nav flex-column">

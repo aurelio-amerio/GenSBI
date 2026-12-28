@@ -382,6 +382,7 @@
 <li class="toctree-l1 has-children"><a class="reference internal" href="../../../../advanced/index.html">Advanced Topics</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="../../../../advanced/samplers.html">Samplers and Solvers</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../advanced/custom_models.html">Custom Models</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../../advanced/custom_training.html">Custom Training</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../advanced/normalizing_flows.html">Normalizing Flows (experimental)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../advanced/methods_and_samplers.html">Methods and Samplers in GenSBI</a></li>
 </ul>
@@ -553,6 +554,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../joint_pipeline/index.html">gensbi.recipes.joint_pipeline</a></li>
 <li class="toctree-l3 current active"><a aria-current="page" class="current reference internal" href="#">gensbi.recipes.pipeline</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../simformer/index.html">gensbi.recipes.simformer</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../training_checkpoint/index.html">gensbi.recipes.training_checkpoint</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../unconditional_pipeline/index.html">gensbi.recipes.unconditional_pipeline</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../utils/index.html">gensbi.recipes.utils</a></li>
 </ul>
@@ -667,19 +669,28 @@ See <cite>JointPipeline</cite> and <cite>ConditionalPipeline</cite> for concrete
 <tr class="row-even"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline._chunked_draw" title="gensbi.recipes.pipeline._chunked_draw"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_chunked_draw</span></code></a>(sampler, key, nsamples, chunk_size[, ...])</p></td>
 <td><p>Draw <code class="docutils literal notranslate"><span class="pre">nsamples</span></code> from <code class="docutils literal notranslate"><span class="pre">sampler</span></code> in memory-bounded chunks.</p></td>
 </tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline._is_weights_checkpoint" title="gensbi.recipes.pipeline._is_weights_checkpoint"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_is_weights_checkpoint</span></code></a>(folder)</p></td>
+<td><p>Whether <code class="docutils literal notranslate"><span class="pre">folder</span></code> is itself a checkpoint of <a class="reference internal" href="#gensbi.recipes.pipeline.AbstractPipeline" title="gensbi.recipes.pipeline.AbstractPipeline"><code class="xref py py-class docutils literal notranslate"><span class="pre">AbstractPipeline</span></code></a> weights.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline._plain_scalar" title="gensbi.recipes.pipeline._plain_scalar"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_plain_scalar</span></code></a>(value)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">value</span></code>, or the Python scalar if it is a NumPy or JAX one (for JSON).</p></td>
+</tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline._sample_concat_axis" title="gensbi.recipes.pipeline._sample_concat_axis"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_sample_concat_axis</span></code></a>(sampler_kwargs)</p></td>
 <td><p>Axis carrying the sample dimension in a sampler's output.</p></td>
 </tr>
 <tr class="row-even"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline._snapshot_state" title="gensbi.recipes.pipeline._snapshot_state"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_snapshot_state</span></code></a>(module)</p></td>
 <td><p>Full state of <code class="docutils literal notranslate"><span class="pre">module</span></code>, detached from its live variables.</p></td>
 </tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline._validate_chunk_size" title="gensbi.recipes.pipeline._validate_chunk_size"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_validate_chunk_size</span></code></a>(chunk_size)</p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline._uncommitted" title="gensbi.recipes.pipeline._uncommitted"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_uncommitted</span></code></a>(leaf)</p></td>
+<td><p>Copy of an array that is not tied to a device.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline._validate_chunk_size" title="gensbi.recipes.pipeline._validate_chunk_size"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_validate_chunk_size</span></code></a>(chunk_size)</p></td>
 <td><p>Reject non-positive chunk sizes before any chunk arithmetic.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline._warn_if_not_fp32_master_weights" title="gensbi.recipes.pipeline._warn_if_not_fp32_master_weights"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_warn_if_not_fp32_master_weights</span></code></a>(model)</p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline._warn_if_not_fp32_master_weights" title="gensbi.recipes.pipeline._warn_if_not_fp32_master_weights"><code class="xref py py-obj docutils literal notranslate"><span class="pre">_warn_if_not_fp32_master_weights</span></code></a>(model)</p></td>
 <td><p>Warn when trainable params are not fp32 master weights.</p></td>
 </tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline.ema_step" title="gensbi.recipes.pipeline.ema_step"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ema_step</span></code></a>(ema_model, model, ema_optimizer)</p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#gensbi.recipes.pipeline.ema_step" title="gensbi.recipes.pipeline.ema_step"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ema_step</span></code></a>(ema_model, model, ema_optimizer)</p></td>
 <td><p>Update EMA model with current model parameters.</p></td>
 </tr>
 </tbody>
@@ -721,11 +732,237 @@ to <code class="docutils literal notranslate"><span class="pre">training_config[
 </dd>
 </dl>
 <dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._check_can_be_extended">
+<span class="sig-name descname"><span class="pre">_check_can_be_extended</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">extend_from</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">progress</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">target</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._check_can_be_extended"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._check_can_be_extended" title="Link to this definition">#</a></dt>
+<dd><p>Check that there is something left to train in an extension.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>extend_from</strong> (<em>int</em>) – The <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> of the training to extend.</p></li>
+<li><p><strong>progress</strong> (<em>dict</em>) – Stored bookkeeping of its training checkpoint.</p></li>
+<li><p><strong>target</strong> (<em>int</em>) – Number of weight updates at which this call ends the training.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>ValueError</strong> – If it stopped early or has reached <code class="docutils literal notranslate"><span class="pre">target</span></code>.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._check_final_checkpoint_is_free">
+<span class="sig-name descname"><span class="pre">_check_final_checkpoint_is_free</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">checkpoint_training</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._check_final_checkpoint_is_free"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._check_final_checkpoint_is_free" title="Link to this definition">#</a></dt>
+<dd><p>Check before the training that <a class="reference internal" href="#gensbi.recipes.pipeline.AbstractPipeline.save_model" title="gensbi.recipes.pipeline.AbstractPipeline.save_model"><code class="xref py py-meth docutils literal notranslate"><span class="pre">save_model()</span></code></a> can save its result.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>checkpoint_training</strong> (<em>bool</em>) – Whether the training is saved and resumed.</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>ValueError</strong> – If there is a final checkpoint under this <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> and
+<code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code> is on.</p>
+</dd>
+<dt class="field-odd">Warns<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>UserWarning</strong> – If there is one and <code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code> is off.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p>None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._check_resume_arguments">
+<span class="sig-name descname"><span class="pre">_check_resume_arguments</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">checkpoint_training</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stop_at</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extend_from</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">target</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._check_resume_arguments"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._check_resume_arguments" title="Link to this definition">#</a></dt>
+<dd><p>Check the arguments of a split training before anything is drawn or written.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>checkpoint_training</strong> (<em>bool</em>) – Whether the training is saved and resumed.</p></li>
+<li><p><strong>stop_at</strong> (<em>int</em><em> or </em><em>None</em>) – Number of weight updates of a planned stop.</p></li>
+<li><p><strong>extend_from</strong> (<em>int</em><em> or </em><em>None</em>) – The <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> of the training to extend.</p></li>
+<li><p><strong>target</strong> (<em>int</em>) – Number of weight updates at which the training ends.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>ValueError</strong> – If <code class="docutils literal notranslate"><span class="pre">stop_at</span></code> or <code class="docutils literal notranslate"><span class="pre">extend_from</span></code> is given with the switch off, if
+<code class="docutils literal notranslate"><span class="pre">stop_at</span></code> is outside <code class="docutils literal notranslate"><span class="pre">(0,</span> <span class="pre">target)</span></code>, if <code class="docutils literal notranslate"><span class="pre">extend_from</span></code> is the
+current <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> or a key of <code class="docutils literal notranslate"><span class="pre">training_config</span></code>, if the
+switch is on and <code class="docutils literal notranslate"><span class="pre">checkpoint_dir</span></code> is a URL, or if the switch is off
+and this <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> has training checkpoints.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._checkpoint_dir">
+<span class="sig-name descname"><span class="pre">_checkpoint_dir</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._checkpoint_dir"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._checkpoint_dir" title="Link to this definition">#</a></dt>
+<dd><p>Absolute path of <code class="docutils literal notranslate"><span class="pre">training_config[&quot;checkpoint_dir&quot;]</span></code>.</p>
+<p>orbax refuses a relative path, but only when it writes the weights. A
+URL such as <code class="docutils literal notranslate"><span class="pre">gs://bucket/run</span></code> is not a path and stays as it is.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>str</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._checkpoint_every">
+<span class="sig-name descname"><span class="pre">_checkpoint_every</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._checkpoint_every"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._checkpoint_every" title="Link to this definition">#</a></dt>
+<dd><p>Interval of the intermediate checkpoints, in weight updates.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p><code class="docutils literal notranslate"><span class="pre">training_config[&quot;checkpoint_every&quot;]</span></code>, else its alias
+<code class="docutils literal notranslate"><span class="pre">&quot;save_every&quot;</span></code>, else 0 (no intermediate checkpoints).</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p>int</p>
+</dd>
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ValueError</strong> – If both keys are set and differ.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._compare_with_checkpoint">
+<span class="sig-name descname"><span class="pre">_compare_with_checkpoint</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">state</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">progress</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">trains</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._compare_with_checkpoint"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._compare_with_checkpoint" title="Link to this definition">#</a></dt>
+<dd><p>Tell the user if this call is not the one that wrote the checkpoint.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>state</strong> (<a class="reference internal" href="../training_checkpoint/index.html#gensbi.recipes.training_checkpoint.TrainState" title="gensbi.recipes.training_checkpoint.TrainState"><em>TrainState</em></a>) – State of the training, as loaded.</p></li>
+<li><p><strong>progress</strong> (<em>dict</em>) – Stored bookkeeping of the training checkpoint.</p></li>
+<li><p><strong>trains</strong> (<em>bool</em>) – Whether this call trains at least one weight update.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Warns<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>UserWarning</strong> – If this call trains with other settings, or if settings were changed
+for a finished training. In the last case the target and <code class="docutils literal notranslate"><span class="pre">nsteps</span></code>
+do not count.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._final_checkpoint_equals">
+<span class="sig-name descname"><span class="pre">_final_checkpoint_equals</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">folder</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">experiment_id</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">model</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._final_checkpoint_equals"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._final_checkpoint_equals" title="Link to this definition">#</a></dt>
+<dd><p>Whether a final checkpoint holds the current weights of <code class="docutils literal notranslate"><span class="pre">model</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>folder</strong> (<em>str</em>) – One of the folders of <a class="reference internal" href="#gensbi.recipes.pipeline.AbstractPipeline._final_models" title="gensbi.recipes.pipeline.AbstractPipeline._final_models"><code class="xref py py-meth docutils literal notranslate"><span class="pre">_final_models()</span></code></a>.</p></li>
+<li><p><strong>experiment_id</strong> (<em>int</em>) – Experiment identifier.</p></li>
+<li><p><strong>model</strong> (<em>nnx.Module</em>) – The model that belongs there.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>False also if the checkpoint cannot be read into the model or
+compared with it. The state of random number generators does not
+count.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>bool</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._final_models">
+<span class="sig-name descname"><span class="pre">_final_models</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._final_models"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._final_models" title="Link to this definition">#</a></dt>
+<dd><p>The model that belongs into each folder of final checkpoints.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>dict</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._find_intermediate_checkpoints">
+<span class="sig-name descname"><span class="pre">_find_intermediate_checkpoints</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._find_intermediate_checkpoints"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._find_intermediate_checkpoints" title="Link to this definition">#</a></dt>
+<dd><p>Find the <code class="docutils literal notranslate"><span class="pre">wip</span></code> checkpoints to use for the current <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p><ul class="simple">
+<li><p><strong>subfolder</strong> (<em>tuple of str</em>) – Where they are inside <code class="docutils literal notranslate"><span class="pre">wip</span></code> and <code class="docutils literal notranslate"><span class="pre">wip_ema</span></code>: in the folder of the
+<code class="docutils literal notranslate"><span class="pre">experiment_id</span></code>, or, if there are none, directly in them, where
+earlier GenSBI versions wrote them. It is then empty.</p></li>
+<li><p><strong>steps</strong> (<em>list of int</em>) – The steps present in both, in increasing order; empty if there are
+none at all.</p></li>
+</ul>
+</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p>tuple</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._find_training_chain">
+<span class="sig-name descname"><span class="pre">_find_training_chain</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">extend_from</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._find_training_chain"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._find_training_chain" title="Link to this definition">#</a></dt>
+<dd><p>The <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> whose training checkpoints this call loads.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>extend_from</strong> (<em>int</em><em> or </em><em>None</em>) – The <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> of the training to extend.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>The current <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> if it has training checkpoints, so that
+an extension goes on after a kill, else <code class="docutils literal notranslate"><span class="pre">extend_from</span></code>. None if the
+training starts at step 0.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>int or None</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>ValueError</strong> – If neither the current <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> nor <code class="docutils literal notranslate"><span class="pre">extend_from</span></code> has
+training checkpoints.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._get_compared_config">
+<span class="sig-name descname"><span class="pre">_get_compared_config</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._get_compared_config"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._get_compared_config" title="Link to this definition">#</a></dt>
+<dd><p>The values of <code class="docutils literal notranslate"><span class="pre">COMPARED_KEYS</span></code> in use, JSON-serializable.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>dict</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._get_ema_optimizer">
 <span class="sig-name descname"><span class="pre">_get_ema_optimizer</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._get_ema_optimizer"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._get_ema_optimizer" title="Link to this definition">#</a></dt>
 <dd><p>Construct the EMA optimizer for maintaining an exponential moving average of model parameters.
 :returns: <strong>ema_optimizer</strong> – The EMA optimizer instance.
 :rtype: ModelEMA</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._get_loader_state">
+<span class="sig-name descname"><span class="pre">_get_loader_state</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._get_loader_state"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._get_loader_state" title="Link to this definition">#</a></dt>
+<dd><p>Position of the training iterator in a JSON-serializable form.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p>None if the iterator has no position, or if it cannot be stored;
+the latter gives a <code class="docutils literal notranslate"><span class="pre">UserWarning</span></code>, once per pipeline.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p>dict or None</p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py method">
@@ -759,9 +996,196 @@ are counted in weight updates, as is the argument of the schedule.</p>
 </dd></dl>
 
 <dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._get_progress">
+<span class="sig-name descname"><span class="pre">_get_progress</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">state</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._get_progress"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._get_progress" title="Link to this definition">#</a></dt>
+<dd><p>Bookkeeping of a training checkpoint, JSON-serializable.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>state</strong> (<a class="reference internal" href="../training_checkpoint/index.html#gensbi.recipes.training_checkpoint.TrainState" title="gensbi.recipes.training_checkpoint.TrainState"><em>TrainState</em></a>) – State of the training.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>Everything in <code class="docutils literal notranslate"><span class="pre">state</span></code> that is not saved as an <code class="docutils literal notranslate"><span class="pre">nnx.State</span></code>, and
+what a later call compares: the training config and the fingerprint
+of the validation batch.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>dict</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._get_validation_batch">
+<span class="sig-name descname"><span class="pre">_get_validation_batch</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">keep</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._get_validation_batch"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._get_validation_batch" title="Link to this definition">#</a></dt>
+<dd><p>The fixed batch of the validations, placed on the mesh.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>keep</strong> (<em>bool</em>) – Draw a batch only the first time and return the same one in later
+calls, as the stored <code class="docutils literal notranslate"><span class="pre">min_val</span></code> refers to it. If False, every call
+draws a new batch and none is kept.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>The validation batch.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>pytree</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._has_training_checkpoint">
+<span class="sig-name descname"><span class="pre">_has_training_checkpoint</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">experiment_id</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._has_training_checkpoint"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._has_training_checkpoint" title="Link to this definition">#</a></dt>
+<dd><p>Whether there is a training checkpoint of <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>bool</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._init_train_state">
+<span class="sig-name descname"><span class="pre">_init_train_state</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">rngs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">target</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._init_train_state"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._init_train_state" title="Link to this definition">#</a></dt>
+<dd><p>Create the state of a training that starts at step 0.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>rngs</strong> (<em>nnx.Rngs</em>) – Random number generators of the training; the validation key is
+drawn from them.</p></li>
+<li><p><strong>target</strong> (<em>int</em>) – Number of weight updates at which the training ends.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>New optimizers, and with <code class="docutils literal notranslate"><span class="pre">training_config[&quot;early_stopping&quot;]</span></code> on
+the current weights as the best ones so far. <code class="docutils literal notranslate"><span class="pre">min_val</span></code> is not set:
+it takes a validation batch.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference internal" href="../training_checkpoint/index.html#gensbi.recipes.training_checkpoint.TrainState" title="gensbi.recipes.training_checkpoint.TrainState">TrainState</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._load_train_state">
+<span class="sig-name descname"><span class="pre">_load_train_state</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">state</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extend_from</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._load_train_state"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._load_train_state" title="Link to this definition">#</a></dt>
+<dd><p>Continue from the newest readable training checkpoint, if there is one.</p>
+<p>The model, the EMA model, the optimizers, <code class="docutils literal notranslate"><span class="pre">state.rngs</span></code>, the fields of
+<code class="docutils literal notranslate"><span class="pre">state</span></code> and the position of the training iterator are set in place.
+Nothing on disk is changed.</p>
+<p>If early stopping is on but was off in the checkpoint, the loaded weights
+become the best ones so far, <code class="docutils literal notranslate"><span class="pre">state.counter</span></code> is 0 and <code class="docutils literal notranslate"><span class="pre">state.min_val</span></code>
+is None: the caller measures it, as at the start of a training.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>state</strong> (<a class="reference internal" href="../training_checkpoint/index.html#gensbi.recipes.training_checkpoint.TrainState" title="gensbi.recipes.training_checkpoint.TrainState"><em>TrainState</em></a>) – Newly created state of the training.</p></li>
+<li><p><strong>extend_from</strong> (<em>int</em><em>, </em><em>optional</em>) – Load the training of this <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> if the current one has no
+training checkpoint yet.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>The stored bookkeeping and the newer steps of the current
+<code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> that could not be read; the caller moves these
+aside before it writes a checkpoint. None if the training starts at
+step 0 and nothing was changed.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference internal" href="../training_checkpoint/index.html#gensbi.recipes.training_checkpoint.LoadedCheckpoint" title="gensbi.recipes.training_checkpoint.LoadedCheckpoint">LoadedCheckpoint</a> or None</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>ValueError</strong> – If there are training checkpoints but none can be read, or one was
+written in a newer format; or if the training of <code class="docutils literal notranslate"><span class="pre">extend_from</span></code> has
+no checkpoint, stopped early or has reached <code class="docutils literal notranslate"><span class="pre">state.target</span></code>.</p></li>
+<li><p><strong>RuntimeError</strong> – If the training iterator is left in an unknown state.</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Warns<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>UserWarning</strong> – If the validation batch is not the stored one, if the position of
+the training iterator cannot be set, if an older checkpoint of
+<code class="docutils literal notranslate"><span class="pre">extend_from</span></code> was loaded because newer ones cannot be read, or if
+the current <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> has a training that did not start from
+<code class="docutils literal notranslate"><span class="pre">extend_from</span></code>.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._loader_has_position">
+<span class="sig-name descname"><span class="pre">_loader_has_position</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._loader_has_position"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._loader_has_position" title="Link to this definition">#</a></dt>
+<dd><p>Whether the training iterator can tell and change its position.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>bool</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._make_model">
 <span class="property"><span class="k"><span class="pre">abstractmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">_make_model</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">params</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._make_model"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._make_model" title="Link to this definition">#</a></dt>
 <dd><p>Create and return the model to be trained.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._missing_final_checkpoints">
+<span class="sig-name descname"><span class="pre">_missing_final_checkpoints</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">experiment_id</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._missing_final_checkpoints"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._missing_final_checkpoints" title="Link to this definition">#</a></dt>
+<dd><p>The final checkpoints that do not exist under <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>experiment_id</strong> (<em>int</em>) – Experiment identifier.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>The part of <a class="reference internal" href="#gensbi.recipes.pipeline.AbstractPipeline._final_models" title="gensbi.recipes.pipeline.AbstractPipeline._final_models"><code class="xref py py-meth docutils literal notranslate"><span class="pre">_final_models()</span></code></a> whose folders lack this id.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>dict of str to nnx.Module</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._move_damaged_aside">
+<span class="sig-name descname"><span class="pre">_move_damaged_aside</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">damaged</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">step</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._move_damaged_aside"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._move_damaged_aside" title="Link to this definition">#</a></dt>
+<dd><p>Move the training checkpoints that could not be read out of the way.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>damaged</strong> (<em>list</em><em> of </em><em>int</em>) – Their steps; nothing is done if there are none.</p></li>
+<li><p><strong>step</strong> (<em>int</em>) – The step the training continues from.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Warns<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>UserWarning</strong> – If there are any, telling where they are and what to do with them.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._open_intermediate_managers">
+<span class="sig-name descname"><span class="pre">_open_intermediate_managers</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._open_intermediate_managers"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._open_intermediate_managers" title="Link to this definition">#</a></dt>
+<dd><p>Open the managers of the <code class="docutils literal notranslate"><span class="pre">wip</span></code> checkpoints for a new training.</p>
+<p>They write to <code class="docutils literal notranslate"><span class="pre">wip/&lt;experiment_id&gt;</span></code> and <code class="docutils literal notranslate"><span class="pre">wip_ema/&lt;experiment_id&gt;</span></code>.
+Checkpoints left there by an earlier attempt are removed: the training
+starts again from step 0, and orbax would skip every save up to the
+highest step in the folder, and rotate out the new ones first.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Those of the model and of the EMA model; the caller closes them.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p>tuple of ocp.CheckpointManager</p>
+</dd>
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ValueError</strong> – If one of the folders is a checkpoint of an earlier GenSBI version,
+whose step equals the <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code>.</p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py method">
@@ -799,12 +1223,53 @@ array leaves are sharded over the data-parallel mesh axes.</p>
 </dd></dl>
 
 <dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._read_weights">
+<span class="sig-name descname"><span class="pre">_read_weights</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">folder</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">step</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">model</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._read_weights"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._read_weights" title="Link to this definition">#</a></dt>
+<dd><p>Read a checkpoint of weights, without changing the model.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>folder</strong> (<em>str</em>) – Folder that holds one checkpoint per step.</p></li>
+<li><p><strong>step</strong> (<em>int</em>) – The step, or the <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> of a final checkpoint.</p></li>
+<li><p><strong>model</strong> (<em>nnx.Module</em>) – Model of the structure, dtypes and placement to restore into.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>The restored state.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>nnx.State</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._replicate">
 <span class="sig-name descname"><span class="pre">_replicate</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">tree</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._replicate"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._replicate" title="Link to this definition">#</a></dt>
 <dd><p>Replicate the array leaves of <code class="docutils literal notranslate"><span class="pre">tree</span></code> over the mesh (no-op without one).</p>
 <p>Sampler extras (condition, node ids, masks) are not split over the
 batch; replicating them also moves arrays committed to a single
 device, which jit would otherwise reject next to mesh-placed inputs.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._report_ignored_extend_from">
+<span class="sig-name descname"><span class="pre">_report_ignored_extend_from</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">extend_from</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extended_from</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._report_ignored_extend_from"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._report_ignored_extend_from" title="Link to this definition">#</a></dt>
+<dd><p>Tell that the current training goes on and <code class="docutils literal notranslate"><span class="pre">extend_from</span></code> has no effect.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>extend_from</strong> (<em>int</em>) – The argument of this call.</p></li>
+<li><p><strong>extended_from</strong> (<em>int</em><em> or </em><em>None</em>) – The <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> the current training was extended from.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Warns<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>UserWarning</strong> – If they differ, so that this is not the training the user asked for.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>None</p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py method">
@@ -831,6 +1296,45 @@ arrays into the model state (buffer writes, imports). With no
 <li><p><strong>best_state</strong> (<em>nnx.State</em>) – Best model state recorded during training.</p></li>
 <li><p><strong>best_state_ema</strong> (<em>nnx.State</em>) – Best EMA model state recorded during training.</p></li>
 </ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._restore_from_training_checkpoint">
+<span class="sig-name descname"><span class="pre">_restore_from_training_checkpoint</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">step</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._restore_from_training_checkpoint"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._restore_from_training_checkpoint" title="Link to this definition">#</a></dt>
+<dd><p>The part of <a class="reference internal" href="#gensbi.recipes.pipeline.AbstractPipeline.restore_intermediate" title="gensbi.recipes.pipeline.AbstractPipeline.restore_intermediate"><code class="xref py py-meth docutils literal notranslate"><span class="pre">restore_intermediate()</span></code></a> that reads <code class="docutils literal notranslate"><span class="pre">training/</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>step</strong> (<em>Optional</em><em>[</em><em>int</em><em>]</em>)</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p>int</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._resume">
+<span class="sig-name descname"><span class="pre">_resume</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">state</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stop_at</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extend_from</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._resume"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._resume" title="Link to this definition">#</a></dt>
+<dd><p>Load the training checkpoint into <code class="docutils literal notranslate"><span class="pre">state</span></code>, and log where the run starts.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>state</strong> (<a class="reference internal" href="../training_checkpoint/index.html#gensbi.recipes.training_checkpoint.TrainState" title="gensbi.recipes.training_checkpoint.TrainState"><em>TrainState</em></a>) – Newly created state of the training.</p></li>
+<li><p><strong>stop_at</strong> (<em>int</em><em> or </em><em>None</em>) – Number of weight updates of a planned stop.</p></li>
+<li><p><strong>extend_from</strong> (<em>int</em><em> or </em><em>None</em>) – The <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> of the training to extend.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>Result of <a class="reference internal" href="#gensbi.recipes.pipeline.AbstractPipeline._load_train_state" title="gensbi.recipes.pipeline.AbstractPipeline._load_train_state"><code class="xref py py-meth docutils literal notranslate"><span class="pre">_load_train_state()</span></code></a>; None if the training starts at
+step 0.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference internal" href="../training_checkpoint/index.html#gensbi.recipes.training_checkpoint.LoadedCheckpoint" title="gensbi.recipes.training_checkpoint.LoadedCheckpoint">LoadedCheckpoint</a> or None</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>ValueError</strong> – If <code class="docutils literal notranslate"><span class="pre">stop_at</span></code> is below the step reached.</p>
 </dd>
 </dl>
 </dd></dl>
@@ -874,8 +1378,8 @@ arrays into the model state (buffer writes, imports). With no
 <dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._save_intermediate_checkpoint">
 <span class="sig-name descname"><span class="pre">_save_intermediate_checkpoint</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">checkpoint_manager</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">checkpoint_manager_ema</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">step</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._save_intermediate_checkpoint"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._save_intermediate_checkpoint" title="Link to this definition">#</a></dt>
 <dd><p>Save an intermediate (mid-training) model + EMA checkpoint.</p>
-<p>Distinct from <a class="reference internal" href="#gensbi.recipes.pipeline.AbstractPipeline.save_model" title="gensbi.recipes.pipeline.AbstractPipeline.save_model"><code class="xref py py-meth docutils literal notranslate"><span class="pre">save_model()</span></code></a>: writes to the <code class="docutils literal notranslate"><span class="pre">wip</span></code>/<code class="docutils literal notranslate"><span class="pre">wip_ema</span></code>
-subdirectories (never the final-checkpoint path/step key) so a
+<p>Distinct from <a class="reference internal" href="#gensbi.recipes.pipeline.AbstractPipeline.save_model" title="gensbi.recipes.pipeline.AbstractPipeline.save_model"><code class="xref py py-meth docutils literal notranslate"><span class="pre">save_model()</span></code></a>: writes to <code class="docutils literal notranslate"><span class="pre">wip/&lt;experiment_id&gt;</span></code> and
+<code class="docutils literal notranslate"><span class="pre">wip_ema/&lt;experiment_id&gt;</span></code> (never the final-checkpoint path/step key) so a
 wall-time kill mid-save can never corrupt or shadow the final
 checkpoint that eval restores. <code class="docutils literal notranslate"><span class="pre">checkpoint_manager</span></code> /
 <code class="docutils literal notranslate"><span class="pre">checkpoint_manager_ema</span></code> are long-lived managers (<code class="docutils literal notranslate"><span class="pre">max_to_keep</span></code>
@@ -886,10 +1390,69 @@ previous intermediate intact.</p>
 orbax’s <code class="docutils literal notranslate"><span class="pre">should_save(step)</span></code> says no – e.g. <code class="docutils literal notranslate"><span class="pre">step</span></code> is not past
 the manager’s last-seen step, which would otherwise silently no-op
 every save on a resubmission into a directory with leftover state
-higher than the new run’s steps. <code class="docutils literal notranslate"><span class="pre">train()</span></code> clears stale <code class="docutils literal notranslate"><span class="pre">wip</span></code>
-dirs up front specifically to keep this from happening; this is a
+higher than the new run’s steps. <a class="reference internal" href="#gensbi.recipes.pipeline.AbstractPipeline._open_intermediate_managers" title="gensbi.recipes.pipeline.AbstractPipeline._open_intermediate_managers"><code class="xref py py-meth docutils literal notranslate"><span class="pre">_open_intermediate_managers()</span></code></a>
+clears them up front specifically to keep this from happening; this is a
 belt-and-braces check so a <cite>False</cite> return is never reported as a
 success.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._save_missing_final_checkpoint">
+<span class="sig-name descname"><span class="pre">_save_missing_final_checkpoint</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._save_missing_final_checkpoint"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._save_missing_final_checkpoint" title="Link to this definition">#</a></dt>
+<dd><p>Write the final checkpoint of a finished training if it is not there.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Warns<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>UserWarning</strong> – If only the model or only the EMA model is there and it is not that
+of this training. Nothing is written then.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p>None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._save_train_state">
+<span class="sig-name descname"><span class="pre">_save_train_state</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">state</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">manager</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._save_train_state"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._save_train_state" title="Link to this definition">#</a></dt>
+<dd><p>Write a training checkpoint at <code class="docutils literal notranslate"><span class="pre">state.step</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>state</strong> (<a class="reference internal" href="../training_checkpoint/index.html#gensbi.recipes.training_checkpoint.TrainState" title="gensbi.recipes.training_checkpoint.TrainState"><em>TrainState</em></a>) – State of the training, at the end of a weight update.</p></li>
+<li><p><strong>manager</strong> (<em>ocp.CheckpointManager</em>) – Manager from
+<a class="reference internal" href="../training_checkpoint/index.html#gensbi.recipes.training_checkpoint.open_training_manager" title="gensbi.recipes.training_checkpoint.open_training_manager"><code class="xref py py-func docutils literal notranslate"><span class="pre">gensbi.recipes.training_checkpoint.open_training_manager()</span></code></a>.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>RuntimeError</strong> – If the smoothed training loss is not finite, in which case nothing
+is written, or if orbax skipped the save.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._set_loader_state">
+<span class="sig-name descname"><span class="pre">_set_loader_state</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">encoded</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._set_loader_state"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._set_loader_state" title="Link to this definition">#</a></dt>
+<dd><p>Move the training iterator to a stored position.</p>
+<p>If that is not possible, the iterator stays where it was.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>encoded</strong> (<em>dict</em>) – Result of <a class="reference internal" href="#gensbi.recipes.pipeline.AbstractPipeline._get_loader_state" title="gensbi.recipes.pipeline.AbstractPipeline._get_loader_state"><code class="xref py py-meth docutils literal notranslate"><span class="pre">_get_loader_state()</span></code></a>.</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>RuntimeError</strong> – If the position cannot be set and the previous one cannot be set
+again, so that the iterator is in an unknown state.</p>
+</dd>
+<dt class="field-odd">Warns<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>UserWarning</strong> – If the position cannot be set.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p>None</p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py method">
@@ -933,6 +1496,20 @@ data-parallel size (the extra rows are discarded by
 </dd></dl>
 
 <dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._train_nodes">
+<span class="sig-name descname"><span class="pre">_train_nodes</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">state</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._train_nodes"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._train_nodes" title="Link to this definition">#</a></dt>
+<dd><p>The live objects whose whole state a training checkpoint holds.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>state</strong> (<a class="reference internal" href="../training_checkpoint/index.html#gensbi.recipes.training_checkpoint.TrainState" title="gensbi.recipes.training_checkpoint.TrainState"><em>gensbi.recipes.training_checkpoint.TrainState</em></a>)</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p>dict</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._trim">
 <span class="sig-name descname"><span class="pre">_trim</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">out</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nsamples</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">axis</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._trim"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._trim" title="Link to this definition">#</a></dt>
 <dd><p>Keep the first <code class="docutils literal notranslate"><span class="pre">nsamples</span></code> entries of <code class="docutils literal notranslate"><span class="pre">out</span></code> along <code class="docutils literal notranslate"><span class="pre">axis</span></code>.</p>
@@ -942,9 +1519,37 @@ as is when it holds exactly <code class="docutils literal notranslate"><span cla
 </dd></dl>
 
 <dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._val_error_ratio">
+<span class="sig-name descname"><span class="pre">_val_error_ratio</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._val_error_ratio"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._val_error_ratio" title="Link to this definition">#</a></dt>
+<dd><p>Validation-loss ratio above which early stopping loses patience.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>float</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._wrap_model">
 <span class="property"><span class="k"><span class="pre">abstractmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">_wrap_model</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._wrap_model"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._wrap_model" title="Link to this definition">#</a></dt>
 <dd><p>Wrap the model for evaluation (either using JointWrapper or ConditionalWrapper).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._write_final_checkpoints">
+<span class="sig-name descname"><span class="pre">_write_final_checkpoints</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">models</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">experiment_id</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._write_final_checkpoints"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._write_final_checkpoints" title="Link to this definition">#</a></dt>
+<dd><p>Write final checkpoints that do not exist yet.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>models</strong> (<em>dict</em><em> of </em><em>str to nnx.Module</em>) – Result of <a class="reference internal" href="#gensbi.recipes.pipeline.AbstractPipeline._missing_final_checkpoints" title="gensbi.recipes.pipeline.AbstractPipeline._missing_final_checkpoints"><code class="xref py py-meth docutils literal notranslate"><span class="pre">_missing_final_checkpoints()</span></code></a>.</p></li>
+<li><p><strong>experiment_id</strong> (<em>int</em>) – Experiment identifier.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p>None</p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py method">
@@ -1128,24 +1733,44 @@ loaded.</p></li>
 <dl class="py method">
 <dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline.restore_intermediate">
 <span class="sig-name descname"><span class="pre">restore_intermediate</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">step</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline.restore_intermediate"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline.restore_intermediate" title="Link to this definition">#</a></dt>
-<dd><p>Restore model and EMA model from an intermediate <code class="docutils literal notranslate"><span class="pre">wip</span></code> checkpoint.</p>
-<p>Mirrors <a class="reference internal" href="#gensbi.recipes.pipeline.AbstractPipeline.restore_model" title="gensbi.recipes.pipeline.AbstractPipeline.restore_model"><code class="xref py py-meth docutils literal notranslate"><span class="pre">restore_model()</span></code></a> exactly (item template, dtype cast,
-<code class="docutils literal notranslate"><span class="pre">nnx.merge</span></code>) but targets the <code class="docutils literal notranslate"><span class="pre">wip</span></code>/<code class="docutils literal notranslate"><span class="pre">wip_ema</span></code> subdirectories
-written by periodic <code class="docutils literal notranslate"><span class="pre">training.save_every</span></code> checkpoints, not the
-final checkpoint. This is the recovery path after a wall-time kill:
-the final checkpoint was never written, but the last intermediate
-was.</p>
+<dd><p>Restore model and EMA model from an intermediate checkpoint.</p>
+<p>An intermediate checkpoint is one written while training: the final
+checkpoint of <a class="reference internal" href="#gensbi.recipes.pipeline.AbstractPipeline.save_model" title="gensbi.recipes.pipeline.AbstractPipeline.save_model"><code class="xref py py-meth docutils literal notranslate"><span class="pre">save_model()</span></code></a> is read by <a class="reference internal" href="#gensbi.recipes.pipeline.AbstractPipeline.restore_model" title="gensbi.recipes.pipeline.AbstractPipeline.restore_model"><code class="xref py py-meth docutils literal notranslate"><span class="pre">restore_model()</span></code></a>
+instead. This is the way to the weights after a job was killed or
+stopped before its end.</p>
+<p>Only checkpoints of <code class="docutils literal notranslate"><span class="pre">training_config[&quot;experiment_id&quot;]</span></code> are looked at.
+If it has training checkpoints (<code class="docutils literal notranslate"><span class="pre">training/&lt;experiment_id&gt;</span></code>, written
+with <code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code>), their model and EMA weights are loaded.
+Otherwise the weights in <code class="docutils literal notranslate"><span class="pre">wip/&lt;experiment_id&gt;</span></code> and
+<code class="docutils literal notranslate"><span class="pre">wip_ema/&lt;experiment_id&gt;</span></code>, written with <code class="docutils literal notranslate"><span class="pre">checkpoint_every</span></code> alone, are
+read. If there are none either, those that earlier GenSBI versions wrote
+directly into <code class="docutils literal notranslate"><span class="pre">wip</span></code> and <code class="docutils literal notranslate"><span class="pre">wip_ema</span></code> are read; these carry no
+<code class="docutils literal notranslate"><span class="pre">experiment_id</span></code>, which is printed. Nothing on disk is changed, and the
+pipeline needs no data loaders.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>step</strong> (<em>int</em><em>, </em><em>optional</em>) – Intermediate checkpoint to restore, labelled by weight-update
-index. If None (default), restores the latest one found under
-<code class="docutils literal notranslate"><span class="pre">wip</span></code>.</p>
+<dd class="field-odd"><p><strong>step</strong> (<em>int</em><em>, </em><em>optional</em>) – Checkpoint to restore, by the number in its folder name. A training
+checkpoint is labelled with the number of weight updates completed;
+one in <code class="docutils literal notranslate"><span class="pre">wip</span></code> with the index of its weight update, counted from 0,
+which is one less (<code class="docutils literal notranslate"><span class="pre">checkpoint_every=100</span></code> writes <code class="docutils literal notranslate"><span class="pre">wip</span></code> steps
+100, 200, … after 101, 201, … updates). If None (default), the
+newest one; of the training checkpoints, the newest that can be
+read.</p>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
 <dd class="field-even"><p><strong>step</strong> – The step that was actually restored (useful when <code class="docutils literal notranslate"><span class="pre">step=None</span></code>).</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>int</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>FileNotFoundError</strong> – If there is no intermediate checkpoint, or none at <code class="docutils literal notranslate"><span class="pre">step</span></code> in the
+first of the three places that holds any. A step in only one of
+<code class="docutils literal notranslate"><span class="pre">wip</span></code> and <code class="docutils literal notranslate"><span class="pre">wip_ema</span></code> does not count.</p></li>
+<li><p><strong>ValueError</strong> – If there are training checkpoints but their weights cannot be read
+into this model, or one was written in a newer format.</p></li>
+</ul>
 </dd>
 </dl>
 </dd></dl>
@@ -1223,18 +1848,25 @@ condition; it cannot override <code class="docutils literal notranslate"><span c
 <dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline.save_model">
 <span class="sig-name descname"><span class="pre">save_model</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">experiment_id</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline.save_model"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline.save_model" title="Link to this definition">#</a></dt>
 <dd><p>Save model and EMA model checkpoints.</p>
+<p>An existing checkpoint is never overwritten. The ids can be saved in any
+order.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>experiment_id</strong> (<em>str</em><em>, </em><em>optional</em>) – Experiment identifier. If None, uses training_config value.</p>
+<dd class="field-odd"><p><strong>experiment_id</strong> (<em>int</em><em>, </em><em>optional</em>) – Experiment identifier. If None, uses training_config value.</p>
+</dd>
+<dt class="field-even">Warns<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>UserWarning</strong> – If <code class="docutils literal notranslate"><span class="pre">checkpoint_dir</span></code> or its <code class="docutils literal notranslate"><span class="pre">ema</span></code> folder already holds a
+checkpoint with this id. Nothing is saved then, as a new model next
+to an old EMA model would be a mixture of two trainings.</p>
 </dd>
 </dl>
 </dd></dl>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline.train">
-<span class="sig-name descname"><span class="pre">train</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">rngs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nsteps</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">save_model</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline.train"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline.train" title="Link to this definition">#</a></dt>
+<span class="sig-name descname"><span class="pre">train</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">rngs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nsteps</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">save_model</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">checkpoint_training</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stop_at</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extend_from</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline.train"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline.train" title="Link to this definition">#</a></dt>
 <dd><p>Run the training loop for the model.</p>
-<dl class="field-list simple">
+<dl class="field-list">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>rngs</strong> (<em>nnx.Rngs</em>) – Random number generators for training/validation steps.</p></li>
@@ -1242,22 +1874,95 @@ condition; it cannot override <code class="docutils literal notranslate"><span c
 <code class="docutils literal notranslate"><span class="pre">nsteps</span> <span class="pre">*</span> <span class="pre">training_config[&quot;multistep&quot;]</span></code> mini-batches. If None
 (default), uses <code class="docutils literal notranslate"><span class="pre">training_config[&quot;nsteps&quot;]</span></code>. The learning rate
 schedule always follows <code class="docutils literal notranslate"><span class="pre">training_config[&quot;nsteps&quot;]</span></code>.</p></li>
-<li><p><strong>save_model</strong> (<em>bool</em><em>, </em><em>optional</em>) – Whether to save the model after training. Default is True.</p></li>
+<li><p><strong>save_model</strong> (<em>bool</em><em>, </em><em>optional</em>) – Whether to save the model after training. Default is True. A planned
+stop never saves it, and an existing final checkpoint of this
+<code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> is never overwritten. With <code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code>,
+a call for a training that was already finished saves it only if it is
+missing. If only the model or only the EMA model is there, the other
+one is added if the weights are those of this training.</p></li>
+<li><p><strong>checkpoint_training</strong> (<em>bool</em><em>, </em><em>optional</em>) – <p>Whether to save everything needed to continue the training under
+<code class="docutils literal notranslate"><span class="pre">&lt;checkpoint_dir&gt;/training/&lt;experiment_id&gt;</span></code>, and to continue from
+the newest checkpoint there: every
+<code class="docutils literal notranslate"><span class="pre">training_config[&quot;checkpoint_every&quot;]</span></code> weight updates, at a planned
+stop and at the end. If the newest one cannot be read, the training
+continues from the one before it, and the unreadable one is moved to
+<code class="docutils literal notranslate"><span class="pre">&lt;checkpoint_dir&gt;/training_damaged/&lt;experiment_id&gt;</span></code>.
+The random keys of a resumed training are the stored ones, not those
+of <code class="docutils literal notranslate"><span class="pre">rngs</span></code>. If None (default), uses
+<code class="docutils literal notranslate"><span class="pre">training_config[&quot;checkpoint_training&quot;]</span></code>, which is False if absent.</p>
+<p>A training that stopped early or has reached <code class="docutils literal notranslate"><span class="pre">nsteps</span></code> of this call
+is finished and is not trained again: its weights are loaded and its
+history returned. A new <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> starts a new training, from
+the weights the pipeline holds; see <code class="docutils literal notranslate"><span class="pre">extend_from</span></code> to train an
+existing one further.</p>
+</p></li>
+<li><p><strong>stop_at</strong> (<em>int</em><em>, </em><em>optional</em>) – Stop after this many weight updates in total, counting those of
+earlier calls, and leave the pipeline ready for sampling. A later
+call continues the training. Needs <code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code>.</p></li>
+<li><p><strong>extend_from</strong> (<em>int</em><em>, </em><em>optional</em>) – Continue the training of this other <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> as that of the
+current one: from its newest readable training checkpoint, with the
+new checkpoints and the final one saved under the current
+<code class="docutils literal notranslate"><span class="pre">experiment_id</span></code>. The checkpoints of the other one are not changed.
+It may be unfinished, but it must not have stopped early or reached
+<code class="docutils literal notranslate"><span class="pre">nsteps</span></code> of this call. Ignored if the current <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code>
+already has training checkpoints, so that the same call can be
+repeated after a kill. With <code class="docutils literal notranslate"><span class="pre">stop_at</span></code> equal to the step the other
+one has reached, nothing is trained or written. Needs
+<code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code>.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
 <dd class="field-even"><p><ul class="simple">
-<li><p><strong>loss_array</strong> (<em>list</em>) – List of training losses.</p></li>
-<li><p><strong>val_loss_array</strong> (<em>list</em>) – List of validation losses.</p></li>
+<li><p><strong>loss_array</strong> (<em>list</em>) – List of training losses, from the start of the training. They are
+Python floats with <code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code>.</p></li>
+<li><p><strong>val_loss_array</strong> (<em>list</em>) – List of validation losses, as <code class="docutils literal notranslate"><span class="pre">loss_array</span></code>.</p></li>
 </ul>
 </p>
 </dd>
 <dt class="field-odd">Raises<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>ValueError</strong> – If the pipeline was built without data loaders
-(<code class="docutils literal notranslate"><span class="pre">train_dataset=None</span></code> or <code class="docutils literal notranslate"><span class="pre">val_dataset=None</span></code>).</p>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>ValueError</strong> – If the pipeline was built without data loaders
+(<code class="docutils literal notranslate"><span class="pre">train_dataset=None</span></code> or <code class="docutils literal notranslate"><span class="pre">val_dataset=None</span></code>); if
+<code class="docutils literal notranslate"><span class="pre">checkpoint_every</span></code> and <code class="docutils literal notranslate"><span class="pre">save_every</span></code> are both set and differ; if
+<code class="docutils literal notranslate"><span class="pre">checkpoint_dir</span></code> is a URL and <code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code> is on; if
+<code class="docutils literal notranslate"><span class="pre">stop_at</span></code> is given without <code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code>, is not between
+0 and the number of weight updates, or is below the step reached; if
+<code class="docutils literal notranslate"><span class="pre">extend_from</span></code> is a key of <code class="docutils literal notranslate"><span class="pre">training_config</span></code>, or is given without
+<code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code>, is the
+current <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code>, or names a training that has no training
+checkpoint, stopped early or has reached <code class="docutils literal notranslate"><span class="pre">nsteps</span></code>; if
+<code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code> is off and this <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> has
+training checkpoints; if none of the training checkpoints can be
+read, or one was written in a newer format; if, with
+<code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code> and <code class="docutils literal notranslate"><span class="pre">save_model</span></code>, weight updates remain and
+there is a final checkpoint under this <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code>; or if the
+folder of the <code class="docutils literal notranslate"><span class="pre">wip</span></code> checkpoints of this <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code> is itself
+a checkpoint, written by an earlier GenSBI version.</p></li>
+<li><p><strong>RuntimeError</strong> – If the training loss is not finite when a training checkpoint is
+due, if orbax skipped the checkpoint, or if a failed attempt to set
+the position of the training iterator cannot be undone.</p></li>
+</ul>
 </dd>
-<dt class="field-even">Return type<span class="colon">:</span></dt>
-<dd class="field-even"><p>Tuple[list, list]</p>
+<dt class="field-even">Warns<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>UserWarning</strong> – If <code class="docutils literal notranslate"><span class="pre">save_model</span></code> is on, <code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code> is off and there is a
+final checkpoint under this <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code>: before the training,
+and at its end, when the new model is not saved. With
+<code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code>, if a finished training finds only the model
+or only the EMA model there, with other weights.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">checkpoint_training</span></code>, if weight updates remain and a training
+checkpoint that could not be read was moved aside, or was passed over
+in the training of <code class="docutils literal notranslate"><span class="pre">extend_from</span></code>; if the current <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code>
+has a training that did not start from <code class="docutils literal notranslate"><span class="pre">extend_from</span></code>; if the validation batch is not the
+one of the checkpoint; if the position of the training iterator
+cannot be stored or set; if weight updates remain and the number of
+them or one of the settings in
+<a class="reference internal" href="../training_checkpoint/index.html#gensbi.recipes.training_checkpoint.COMPARED_KEYS" title="gensbi.recipes.training_checkpoint.COMPARED_KEYS"><code class="xref py py-data docutils literal notranslate"><span class="pre">gensbi.recipes.training_checkpoint.COMPARED_KEYS</span></code></a> differs
+from the checkpoint; or if one of these settings other than
+<code class="docutils literal notranslate"><span class="pre">nsteps</span></code> was changed for a finished training, where it has no
+effect.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Tuple[list, list]</p>
 </dd>
 </dl>
 </dd></dl>
@@ -1272,6 +1977,21 @@ schedule always follows <code class="docutils literal notranslate"><span class="
 </dd>
 </dl>
 </dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._val_batch">
+<span class="sig-name descname"><span class="pre">_val_batch</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._val_batch"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._val_batch" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._val_fingerprint">
+<span class="sig-name descname"><span class="pre">_val_fingerprint</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._val_fingerprint"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._val_fingerprint" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline._warned_loader_state">
+<span class="sig-name descname"><span class="pre">_warned_loader_state</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline._warned_loader_state"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline._warned_loader_state" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
 
 <dl class="py attribute">
 <dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline.ch_cond">
@@ -1346,6 +2066,11 @@ schedule always follows <code class="docutils literal notranslate"><span class="
 <dl class="py attribute">
 <dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline.train_dataset_iter">
 <span class="sig-name descname"><span class="pre">train_dataset_iter</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline.train_dataset_iter"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline.train_dataset_iter" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline.AbstractPipeline.train_state">
+<span class="sig-name descname"><span class="pre">train_state</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#AbstractPipeline.train_state"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline.AbstractPipeline.train_state" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
 
 <dl class="py attribute">
@@ -1453,6 +2178,25 @@ single bar across conditions).</p></li>
 </dd></dl>
 
 <dl class="py function">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline._is_weights_checkpoint">
+<span class="sig-prename descclassname"><span class="pre">gensbi.recipes.pipeline.</span></span><span class="sig-name descname"><span class="pre">_is_weights_checkpoint</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">folder</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#_is_weights_checkpoint"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline._is_weights_checkpoint" title="Link to this definition">#</a></dt>
+<dd><p>Whether <code class="docutils literal notranslate"><span class="pre">folder</span></code> is itself a checkpoint of <a class="reference internal" href="#gensbi.recipes.pipeline.AbstractPipeline" title="gensbi.recipes.pipeline.AbstractPipeline"><code class="xref py py-class docutils literal notranslate"><span class="pre">AbstractPipeline</span></code></a> weights.</p>
+<p>Tells a step folder from the folder of an <code class="docutils literal notranslate"><span class="pre">experiment_id</span></code>, which holds
+step folders: both are named by a number. <code class="docutils literal notranslate"><span class="pre">folder</span></code> may be a URL.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>bool</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline._plain_scalar">
+<span class="sig-prename descclassname"><span class="pre">gensbi.recipes.pipeline.</span></span><span class="sig-name descname"><span class="pre">_plain_scalar</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">value</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#_plain_scalar"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline._plain_scalar" title="Link to this definition">#</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">value</span></code>, or the Python scalar if it is a NumPy or JAX one (for JSON).</p>
+</dd></dl>
+
+<dl class="py function">
 <dt class="sig sig-object py" id="gensbi.recipes.pipeline._sample_concat_axis">
 <span class="sig-prename descclassname"><span class="pre">gensbi.recipes.pipeline.</span></span><span class="sig-name descname"><span class="pre">_sample_concat_axis</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sampler_kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#_sample_concat_axis"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline._sample_concat_axis" title="Link to this definition">#</a></dt>
 <dd><p>Axis carrying the sample dimension in a sampler’s output.</p>
@@ -1491,6 +2235,14 @@ arrays themselves are immutable and are shared, not copied.</p>
 <dd class="field-odd"><p>nnx.State</p>
 </dd>
 </dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="gensbi.recipes.pipeline._uncommitted">
+<span class="sig-prename descclassname"><span class="pre">gensbi.recipes.pipeline.</span></span><span class="sig-name descname"><span class="pre">_uncommitted</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">leaf</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/gensbi/recipes/pipeline.html#_uncommitted"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.recipes.pipeline._uncommitted" title="Link to this definition">#</a></dt>
+<dd><p>Copy of an array that is not tied to a device.</p>
+<p>A restored array is committed to one device, and jit rejects it next to
+arrays placed on a mesh; a newly created one is not.</p>
 </dd></dl>
 
 <dl class="py function">
@@ -1582,21 +2334,52 @@ AdamW moment accumulation and make optax.ema unable to integrate
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#functions">Functions</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#module-contents">Module Contents</a><ul class="nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline</span></code></a><ul class="nav section-nav flex-column">
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._check_can_be_extended"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._check_can_be_extended()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._check_final_checkpoint_is_free"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._check_final_checkpoint_is_free()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._check_resume_arguments"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._check_resume_arguments()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._checkpoint_dir"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._checkpoint_dir()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._checkpoint_every"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._checkpoint_every()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._compare_with_checkpoint"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._compare_with_checkpoint()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._final_checkpoint_equals"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._final_checkpoint_equals()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._final_models"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._final_models()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._find_intermediate_checkpoints"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._find_intermediate_checkpoints()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._find_training_chain"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._find_training_chain()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._get_compared_config"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._get_compared_config()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._get_ema_optimizer"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._get_ema_optimizer()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._get_loader_state"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._get_loader_state()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._get_lr_schedule"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._get_lr_schedule()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._get_optimizer"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._get_optimizer()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._get_progress"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._get_progress()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._get_validation_batch"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._get_validation_batch()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._has_training_checkpoint"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._has_training_checkpoint()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._init_train_state"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._init_train_state()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._load_train_state"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._load_train_state()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._loader_has_position"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._loader_has_position()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._make_model"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._make_model()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._missing_final_checkpoints"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._missing_final_checkpoints()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._move_damaged_aside"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._move_damaged_aside()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._open_intermediate_managers"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._open_intermediate_managers()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._place_batch_or_replicate"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._place_batch_or_replicate()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._prepare_batch"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._prepare_batch()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._read_weights"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._read_weights()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._replicate"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._replicate()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._report_ignored_extend_from"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._report_ignored_extend_from()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._reshard"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._reshard()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._restore_best_state"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._restore_best_state()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._restore_from_training_checkpoint"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._restore_from_training_checkpoint()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._resume"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._resume()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._run_validation"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._run_validation()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._save_intermediate_checkpoint"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._save_intermediate_checkpoint()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._save_missing_final_checkpoint"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._save_missing_final_checkpoint()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._save_train_state"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._save_train_state()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._set_loader_state"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._set_loader_state()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._shard"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._shard()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._sharded_init"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._sharded_init()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._train_nodes"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._train_nodes()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._trim"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._trim()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._val_error_ratio"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._val_error_ratio()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._wrap_model"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._wrap_model()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._write_final_checkpoints"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._write_final_checkpoints()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline.export_safetensors"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline.export_safetensors()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline.get_default_params"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline.get_default_params()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline.get_default_training_config"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline.get_default_training_config()</span></code></a></li>
@@ -1615,6 +2398,9 @@ AdamW moment accumulation and make optax.ema unable to integrate
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline.save_model"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline.save_model()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline.train"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline.train()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline.update_training_config"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline.update_training_config()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._val_batch"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._val_batch</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._val_fingerprint"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._val_fingerprint</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline._warned_loader_state"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline._warned_loader_state</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline.ch_cond"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline.ch_cond</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline.ch_obs"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline.ch_obs</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline.dim_cond"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline.dim_cond</span></code></a></li>
@@ -1630,6 +2416,7 @@ AdamW moment accumulation and make optax.ema unable to integrate
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline.sharding_rule"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline.sharding_rule</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline.train_dataset"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline.train_dataset</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline.train_dataset_iter"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline.train_dataset_iter</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline.train_state"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline.train_state</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline.training_config"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline.training_config</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline.val_dataset"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline.val_dataset</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.AbstractPipeline.val_dataset_iter"><code class="docutils literal notranslate"><span class="pre">AbstractPipeline.val_dataset_iter</span></code></a></li>
@@ -1641,8 +2428,11 @@ AdamW moment accumulation and make optax.ema unable to integrate
 </li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline._cast_state_to_target_dtypes"><code class="docutils literal notranslate"><span class="pre">_cast_state_to_target_dtypes()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline._chunked_draw"><code class="docutils literal notranslate"><span class="pre">_chunked_draw()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline._is_weights_checkpoint"><code class="docutils literal notranslate"><span class="pre">_is_weights_checkpoint()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline._plain_scalar"><code class="docutils literal notranslate"><span class="pre">_plain_scalar()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline._sample_concat_axis"><code class="docutils literal notranslate"><span class="pre">_sample_concat_axis()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline._snapshot_state"><code class="docutils literal notranslate"><span class="pre">_snapshot_state()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline._uncommitted"><code class="docutils literal notranslate"><span class="pre">_uncommitted()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline._validate_chunk_size"><code class="docutils literal notranslate"><span class="pre">_validate_chunk_size()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline._warn_if_not_fp32_master_weights"><code class="docutils literal notranslate"><span class="pre">_warn_if_not_fp32_master_weights()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.recipes.pipeline.ema_step"><code class="docutils literal notranslate"><span class="pre">ema_step()</span></code></a></li>
