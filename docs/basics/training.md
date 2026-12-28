@@ -211,7 +211,7 @@ These are the standard hyperparameters available in `AbstractPipeline`:
 | `early_stopping` | `True`          | Whether to enable early stopping.                            |
 | `val_error_ratio` | `1.3`          | Threshold ratio of validation loss to best validation loss for incrementing the early-stopping counter. |
 | `experiment_id` | `1`             | Integer label of the training. Each one has its own final model, training checkpoints and intermediate weights in `checkpoint_dir`. |
-| `checkpoint_dir` | `./checkpoints` | Directory to save model states. Created when something is first saved, or when training starts if `checkpoint_every` or `checkpoint_training` is set. `checkpoint_training` needs a folder on a file system, not a URL such as `gs://...`. |
+| `checkpoint_dir` | `./checkpoints` | Directory to save model states. Created when something is first saved, or when training starts if `checkpoint_every` or `checkpoint_training` is set. A URL such as `gs://...` is passed on to orbax for the final and the intermediate weights, which is not tested against a real bucket; `checkpoint_training` needs a folder on a file system. |
 
 These are the defaults of the `training_config` dictionary. A YAML config that leaves out a key gets the same value, except for `nsteps` (`30,000`), `max_lr` (`1e-3`), `min_lr` (`0` instead of `1e-6`) and `decay_transition` (`0.85`).
 
@@ -403,7 +403,7 @@ pipeline.train(nnx.Rngs(0), stop_at=100_000)
 
 The pipeline is then ready for sampling, and no final checkpoint is written. Call `train()` without `stop_at` to continue. `stop_at` needs `checkpoint_training`, must be below the length of the run and cannot be below the step already reached. An extension with `stop_at` equal to the step already reached trains nothing and writes nothing for the new `experiment_id`.
 
-After `train()`, `pipeline.train_state` holds the state of the training; its `step`, `finished` and `stopped_early` tell a planned stop from a finished run. With `checkpoint_training` on, it keeps the optimizer (and with early stopping the best weights) in memory. Set `pipeline.train_state = None` to free that memory, for example before sampling a large model. Without the switch these are dropped at the end of `train()`.
+After `train()`, `pipeline.train_state` holds the state of the training; its `step`, `finished` and `stopped_early` tell a planned stop from a finished run. With `checkpoint_training` on, it keeps the optimizer (and with early stopping the best weights) in memory. Set `pipeline.train_state = None` to free that memory, for example before sampling a large model. Without the switch these are dropped when `train()` ends, also if it is interrupted.
 
 With the switch on, the pipeline also keeps the validation batch in memory and uses the same one in every later call. A validation loader that you replace in the same pipeline object is therefore ignored: build a new pipeline to validate on other data.
 

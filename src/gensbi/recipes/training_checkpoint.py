@@ -48,8 +48,9 @@ class TrainState:
     """
     Everything the training loop carries from one iteration to the next.
 
-    After a ``train`` without ``checkpoint_training``, the optimizers and the
-    best states are None, so that they do not stay in memory.
+    After a ``train`` without ``checkpoint_training``, also an interrupted one,
+    the optimizers and the best states are None, so that they do not stay in
+    memory.
 
     Parameters
     ----------

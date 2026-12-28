@@ -141,6 +141,16 @@ def test_train_state_after_a_plain_run(tmp_path):
     assert s.best_state is None and s.best_state_ema is None
 
 
+def test_train_state_after_an_interrupted_run(tmp_path):
+    p = _pipeline(tmp_path, early_stopping=True, train_dataset=_Loader(fail_at=8))
+    with pytest.raises(KeyboardInterrupt):
+        p.train(nnx.Rngs(0), save_model=False)
+    s = p.train_state
+    assert (s.step, s.finished) == (7, False)
+    assert s.optimizer is None and s.ema_optimizer is None
+    assert s.best_state is None and s.best_state_ema is None
+
+
 def test_two_identical_runs_end_in_identical_states(tmp_path):
     runs = []
     for name in ("a", "b"):
@@ -1571,6 +1581,96 @@ def test_url_checkpoint_dir_is_not_made_a_local_path(tmp_path):
     assert p._checkpoint_dir() == "gs://bucket/run"
     with pytest.raises(ValueError, match="file system"):
         p.train(nnx.Rngs(0), checkpoint_training=True)
+
+
+@pytest.fixture
+def bucket(tmp_path, monkeypatch):
+    """Serve ``gs://`` URLs from a local folder, which is returned.
+
+    Covers what goes through ``etils.epath``: listing, testing, creating and
+    removing folders. An orbax manager also asks the bucket's own service, and
+    array data does not go through ``epath`` either, so no manager is opened on
+    such a URL here: see :func:`_recorded_managers`.
+    """
+    from etils.epath import backend, gpath
+    from fsspec.implementations.local import LocalFileSystem
+
+    root = tmp_path / "bucket-root"
+    root.mkdir()
+
+    class Bucket(LocalFileSystem):
+        @classmethod
+        def _strip_protocol(cls, path):
+            path = os.fspath(path)
+            if path.startswith("gs://"):
+                path = os.path.join(root, path.removeprefix("gs://"))
+            return super()._strip_protocol(path)
+
+    served = Bucket(skip_instance_cache=True)
+    try:
+        monkeypatch.setattr(backend.fsspec_backend, "fs", lambda path: served)
+        monkeypatch.setattr(gpath, "_is_tf_installed", lambda: False)
+    except AttributeError:
+        pytest.skip("etils.epath has no fsspec backend to replace")
+    monkeypatch.chdir(tmp_path)  # a URL taken for a path would appear here
+    return root
+
+
+def _recorded_managers(monkeypatch):
+    """Replace the orbax manager by one that only records its folder."""
+    opened = []
+
+    class Manager:
+        def __init__(self, folder, **kwargs):
+            opened.append(os.fspath(folder))
+
+        def save(self, *args, **kwargs):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(ocp, "CheckpointManager", Manager)
+    return opened
+
+
+def _wip_run_in_bucket(tmp_path, bucket):
+    """Train with ``save_every`` and copy ``checkpoint_dir`` to ``gs://bucket/run``."""
+    _train(_pipeline(tmp_path, save_every=4))
+    shutil.copytree(tmp_path / "ckpt", bucket / "bucket" / "run")
+    for step in (bucket / "bucket" / "run").glob("wip*/1/*"):
+        (step / "commit_success.txt").touch()  # how orbax marks one as complete there
+    return _pipeline(tmp_path, save_every=4, checkpoint_dir="gs://bucket/run")
+
+
+def test_wip_checkpoints_are_found_under_a_url(tmp_path, bucket):
+    p = _wip_run_in_bucket(tmp_path, bucket)
+    assert p._find_intermediate_checkpoints() == (("1",), [4, 8])
+    assert not (tmp_path / "gs:").exists()
+
+
+def test_stale_wip_checkpoints_are_cleared_under_a_url(
+    tmp_path, bucket, capsys, monkeypatch
+):
+    p = _wip_run_in_bucket(tmp_path, bucket)
+    opened = _recorded_managers(monkeypatch)
+    p._open_intermediate_managers()
+    assert "clearing 2 stale" in capsys.readouterr().out
+    assert opened == ["gs://bucket/run/wip/1", "gs://bucket/run/wip_ema/1"]
+    for name in ("wip", "wip_ema"):
+        assert _steps(bucket / "bucket" / "run" / name / "1") == []
+    assert not (tmp_path / "gs:").exists()
+
+
+def test_final_checkpoint_folders_under_a_url_are_not_made_locally(
+    tmp_path, bucket, monkeypatch
+):
+    p = _pipeline(tmp_path, checkpoint_dir="gs://bucket/run")
+    opened = _recorded_managers(monkeypatch)
+    p.save_model()
+    assert opened == ["gs://bucket/run", "gs://bucket/run/ema"]
+    assert (bucket / "bucket" / "run" / "ema").is_dir()
+    assert not (tmp_path / "gs:").exists()
 
 
 @pytest.mark.parametrize("switch", [True, False])

@@ -81,7 +81,8 @@ still bite code written against the first tutorials are collected in
   was silently not saved. If the `experiment_id` exists, in `checkpoint_dir` or
   in `ema/`, it keeps the old checkpoint and gives a `UserWarning` instead of
   printing that the model was saved. `train()` gives the warning also before the
-  training.
+  training. The experimental VAE pipelines have their own `save_model`, which is
+  unchanged and still skips an id below the highest.
 - `train()` raises a `ValueError` if `checkpoint_training` is off and the
   `experiment_id` has training checkpoints.
 
@@ -105,6 +106,10 @@ still bite code written against the first tutorials are collected in
   still need an absolute path.
 - `restore_intermediate` failed if a job was killed between the saves of the
   model and of the EMA model. It now uses the newest step that has both.
+- With a URL as `checkpoint_dir`, such as `gs://bucket/run`, a new training
+  clears the intermediate checkpoints of an earlier attempt, and saving no
+  longer leaves an empty local folder named after the URL. This is not tested
+  against a real bucket. `checkpoint_training` needs a folder on a file system.
 - TARP could be decided by a parameter that never varies in the test set
   ([#60]).
 

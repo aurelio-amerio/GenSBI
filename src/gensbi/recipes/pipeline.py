@@ -27,11 +27,11 @@ import optax
 from optax.contrib import reduce_on_plateau
 
 import orbax.checkpoint as ocp
+from etils import epath
 
 from tqdm import tqdm
 
 import os
-import shutil
 import warnings
 import flax.traverse_util as tu
 
@@ -160,9 +160,9 @@ def _is_weights_checkpoint(folder) -> bool:
     """Whether ``folder`` is itself a checkpoint of :class:`AbstractPipeline` weights.
 
     Tells a step folder from the folder of an ``experiment_id``, which holds
-    step folders: both are named by a number.
+    step folders: both are named by a number. ``folder`` may be a URL.
     """
-    return os.path.isdir(os.path.join(folder, "state"))
+    return (epath.Path(folder) / "state").is_dir()
 
 
 class ModelEMA(nnx.Optimizer):
@@ -959,7 +959,7 @@ class AbstractPipeline(abc.ABC):
             Experiment identifier.
         """
         for folder, model in models.items():
-            os.makedirs(folder, exist_ok=True)
+            epath.Path(folder).mkdir(parents=True, exist_ok=True)
             manager = ocp.CheckpointManager(
                 folder,
                 options=ocp.CheckpointManagerOptions(
@@ -1072,8 +1072,8 @@ class AbstractPipeline(abc.ABC):
             )
         for folder, steps in zip(folders, stale):
             for step in steps:
-                shutil.rmtree(os.path.join(folder, str(step)))
-            os.makedirs(folder, exist_ok=True)
+                (epath.Path(folder) / str(step)).rmtree()
+            epath.Path(folder).mkdir(parents=True, exist_ok=True)
         return tuple(
             ocp.CheckpointManager(
                 folder,
@@ -1195,9 +1195,13 @@ class AbstractPipeline(abc.ABC):
         Parameters
         ----------
         step : int, optional
-            Checkpoint to restore, labelled by the number of weight updates. If
-            None (default), the newest one; of the training checkpoints, the
-            newest that can be read.
+            Checkpoint to restore, by the number in its folder name. A training
+            checkpoint is labelled with the number of weight updates completed;
+            one in ``wip`` with the index of its weight update, counted from 0,
+            which is one less (``checkpoint_every=100`` writes ``wip`` steps
+            100, 200, ... after 101, 201, ... updates). If None (default), the
+            newest one; of the training checkpoints, the newest that can be
+            read.
 
         Returns
         -------
@@ -2538,6 +2542,11 @@ class AbstractPipeline(abc.ABC):
             # Runs on normal completion, early-stopping break, and any
             # exception raised out of the loop, so a long-lived manager is
             # never left open (and its writer thread pending) on a crash.
+            if not checkpoint_training:
+                # 3-5 times the size of the model, and nothing continues from
+                # them. Here, so that an interrupted training drops them too.
+                state.optimizer = state.ema_optimizer = None
+                state.best_state = state.best_state_ema = None
             if intermediate_manager is not None:
                 intermediate_manager.close()
                 intermediate_manager_ema.close()
@@ -2556,11 +2565,6 @@ class AbstractPipeline(abc.ABC):
                 self.save_model(experiment_id)
 
         self._wrap_model()
-
-        if not checkpoint_training:
-            # 3-5 times the size of the model, and nothing continues from them
-            state.optimizer = state.ema_optimizer = None
-            state.best_state = state.best_state_ema = None
 
         return state.loss_array, state.val_loss_array
 
