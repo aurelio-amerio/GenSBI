@@ -88,7 +88,6 @@ params = Flux1Params(
     id_merge_mode="sum",  # "sum" or "concat"
     val_emb_dim=None,  # Required if id_merge_mode="concat"
     id_emb_dim=None,   # Required if id_merge_mode="concat"
-    guidance_embed=...,
     param_dtype=...,
 )
 ```
@@ -96,7 +95,7 @@ params = Flux1Params(
 **Parameter Explanations:**
 
 - **in_channels**: Number of input channels in the data (e.g., `1` for scalar/vector fields, `3` for images). This is distinct from the number of features or tokens.
-- **vec_in_dim**: Dimension of the vector input (e.g., time embeddings). **Must be set to `None`** as it is currently unused.
+- **vec_in_dim**: Width of the global conditioning vector `cond_vec`, or `None` (default in the YAML and pipeline configs) for a model without one. See "Global Conditioning Vector" below.
 - **context_in_dim**: Dimension of the context (conditioning) input (similar to in_channels)
 - **mlp_ratio**: The expansion ratio for the MLP layers within transformer blocks (typically `4.0`).
 - **num_heads**: Number of attention heads.
@@ -114,8 +113,20 @@ params = Flux1Params(
     - **"concat"**: Concatenates value and ID embeddings. Requires `val_emb_dim` and `id_emb_dim`. Best for small models to reduce confusion.
 - **val_emb_dim**: Features per head for value embedding. **Required when `id_merge_mode="concat"`**.
 - **id_emb_dim**: Features per head for ID embedding. **Required when `id_merge_mode="concat"`**. A good starting ratio for `val_emb_dim : id_emb_dim` is **1:1**.
-- **guidance_embed**: Whether to use guidance embeddings. Default: `False` (not currently implemented for SBI).
+- **guidance_embed**: Deprecated and has no effect on the model; setting `vec_in_dim` is enough. `True` gives a `DeprecationWarning`, or a `ValueError` if `vec_in_dim` is `None`.
 - **param_dtype**: Data type for model parameters. Default: `jnp.bfloat16`. Use this to reduce memory usage. Switch to `jnp.float32` if you encounter numerical stability issues.
+
+### Global Conditioning Vector
+
+With `vec_in_dim` set, Flux1 takes a second, small conditioning input `cond_vec` of shape `(batch, vec_in_dim)`, meant for a few global scalars, such as the normalisation level of each map. It is embedded and added to the time embedding, so it is the same for every token and modulates every block. The call raises a `ValueError` if the vector is missing, has the wrong width, or is given to a model built with `vec_in_dim=None`. Standardise its entries, as you would the other inputs.
+
+The pipeline does not supply `cond_vec`. For training, wrap Flux1 in a small `nnx.Module` with the [conditional signature](/advanced/custom_models) that computes `cond_vec` from `cond` and calls Flux1 with it; pass the wrapped model to `ConditionalPipeline` (`Flux1FlowPipeline` and the other named pipelines build a bare Flux1). The wrapped model also derives the vector at sampling. A bare Flux1 with the vector layer, for example one trained with your own loop, takes the vector at sampling through `model_extras`:
+
+```python
+samples = pipeline.sample(key, x_o, model_extras={"cond_vec": cond_vec})  # cond_vec: (1, vec_in_dim)
+```
+
+This vector has shape `(1, vec_in_dim)` and applies to one observation. `sample_batched` passes the same `model_extras` to every condition, so observations that each need their own vector are sampled one by one with `sample` or `get_sampler`. Do not pass an `(n_conditions, vec_in_dim)` array to `sample_batched`: its rows would be matched to samples, not to conditions.
 
 ### Notes on Flux1
 
@@ -194,7 +205,6 @@ params = Flux1JointParams(
     rngs=...,
     dim_joint=...,
     id_embedding_strategy=...,
-    guidance_embed=...,
     param_dtype=...,
 )
 ```
@@ -202,7 +212,7 @@ params = Flux1JointParams(
 **Parameter Explanations:**
 
 - **in_channels**: Number of input channels in the data (e.g., `1` for scalar/vector fields). This is distinct from the number of features or tokens.
-- **vec_in_dim**: Dimension of the vector input, typically used for timestep embeddings.
+- **vec_in_dim**: Width of the global conditioning vector `cond_vec`, or `None` for a model without one. See "Global Conditioning Vector" below.
 - **mlp_ratio**: The expansion ratio for the MLP layers within the transformer blocks (typically `4.0`).
 - **num_heads**: Number of attention heads. Ensure `in_channels` is divisible by this number.
 - **depth_single_blocks**: The total number of transformer layers. Since `Flux1Joint` relies entirely on Single Stream blocks to mix joint information, this defines the total depth of the network.
@@ -213,8 +223,20 @@ params = Flux1JointParams(
 - **rngs**: Random number generators for initialization (e.g., `nnx.Rngs(0)`).
 - **dim_joint**: The number of variables to be modeled jointly. This equates to the sequence length of the target tokens.
 - **id_merge_mode**: String specifying the embedding strategy (e.g., `"sum"`, `"concat"`). Default: `"sum"`.
-- **guidance_embed**: Whether to use guidance embeddings. Default: `False`.
+- **guidance_embed**: Deprecated and has no effect on the model; setting `vec_in_dim` is enough. `True` gives a `DeprecationWarning`, or a `ValueError` if `vec_in_dim` is `None`.
 - **param_dtype**: Data type for model parameters. Default: `jnp.bfloat16`.
+
+### Global Conditioning Vector
+
+With `vec_in_dim` set, Flux1Joint takes a second, small conditioning input `cond_vec` of shape `(batch, vec_in_dim)`, meant for a few global scalars, such as the normalisation level of each map. It is embedded and added to the time embedding, so it is the same for every token and modulates every block. The call raises a `ValueError` if the vector is missing, has the wrong width, or is given to a model built with `vec_in_dim=None`. Standardise its entries, as you would the other inputs.
+
+The pipeline does not supply `cond_vec`. For training, wrap Flux1Joint in a small `nnx.Module` with the [joint signature](/advanced/custom_models) that computes `cond_vec` from the conditioning tokens `obs[:, dim_obs:]` and calls Flux1Joint with it; pass the wrapped model to `JointPipeline` (`Flux1JointFlowPipeline` and the other named pipelines build a bare Flux1Joint). The wrapped model also derives the vector at sampling. Those tokens are noised in some training samples with the default `condition_mask_kind="structured"`, so use `"posterior"` if the vector is computed from them. A bare Flux1Joint with the vector layer, for example one trained with your own loop, takes the vector at sampling through `model_extras`:
+
+```python
+samples = pipeline.sample(key, x_o, model_extras={"cond_vec": cond_vec})  # cond_vec: (1, vec_in_dim)
+```
+
+This vector has shape `(1, vec_in_dim)` and applies to one observation. `sample_batched` passes the same `model_extras` to every condition, so observations that each need their own vector are sampled one by one with `sample` or `get_sampler`. Do not pass an `(n_conditions, vec_in_dim)` array to `sample_batched`: its rows would be matched to samples, not to conditions.
 
 ### Notes on Flux1Joint
 

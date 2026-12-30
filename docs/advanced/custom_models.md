@@ -24,6 +24,8 @@ model(t, obs, obs_ids, cond, cond_ids, conditioned=True)
 | `cond_ids` | `(B, dim_cond, ...)` | ID embeddings for conditioning tokens |
 | `conditioned` | `bool` | Always `True` during sampling |
 
+The signature may also take the optional keyword `cond_vec=None`, a global conditioning vector of shape `(B, vec_in_dim)`. It is passed only when you give it (e.g. in `model_extras` at sampling), so a custom model that does not use it needs no such argument.
+
 ### Joint Pipeline
 
 ```python
@@ -38,6 +40,8 @@ model(t, obs, node_ids, condition_mask, edge_mask=None)
 | `node_ids` | `(B, dim_joint)` | Token identifiers |
 | `condition_mask` | `(dim_joint,)` | Boolean mask: `True` for conditioned tokens |
 | `edge_mask` | Optional | Attention mask (if provided) |
+
+As in the conditional case, the signature may also take the optional keyword `cond_vec=None`, a global conditioning vector of shape `(B, vec_in_dim)`. It is passed only when you give it, so a custom model that does not use it needs no such argument.
 
 ### Unconditional Pipeline
 
