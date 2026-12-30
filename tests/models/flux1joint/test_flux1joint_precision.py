@@ -1,5 +1,6 @@
 import jax
 import jax.numpy as jnp
+import pytest
 from flax import nnx
 
 from gensbi.models.flux1joint.model import Flux1Joint, Flux1JointParams
@@ -71,7 +72,8 @@ def test_flux1joint_cond_vec_bf16_emits_fp32():
     assert_tree_dtype(nnx.to_pure_dict(nnx.state(model, nnx.Param)), jnp.float32)
 
 
-def test_single_block_stream_is_bf16_after_condition_merge(monkeypatch):
+@pytest.mark.parametrize("vec_in_dim", [None, 4])
+def test_single_block_stream_is_bf16_after_condition_merge(monkeypatch, vec_in_dim):
     """Regression test: the fp32-stored condition_embedding nnx.Param used to be
     mixed directly (uncast) into the compute-dtype obs/ids_embedding streams at
     the id_merge_mode="sum" merge point. JAX's bf16+fp32 promotion silently
@@ -83,19 +85,23 @@ def test_single_block_stream_is_bf16_after_condition_merge(monkeypatch):
     We patch SingleStreamBlock.__call__ at the class level (instance-level
     __call__ overrides are not honored by Python's implicit call protocol) to
     capture the dtype of the activation actually reaching the first block.
+
+    With the conditioning vector on, the modulation vector and the stream that
+    leaves each block have to stay bf16 as well.
     """
-    model = _make(jnp.bfloat16)
-    captured = {}
+    model = _make(jnp.bfloat16, vec_in_dim=vec_in_dim)
+    captured = []
     orig_call = SingleStreamBlock.__call__
 
     def spy(self, x, vec, pe=None, mask=None):
-        captured.setdefault("dtype", x.dtype)
-        return orig_call(self, x, vec=vec, pe=pe, mask=mask)
+        out = orig_call(self, x, vec=vec, pe=pe, mask=mask)
+        captured.append({"x": x.dtype, "vec": vec.dtype, "out": out.dtype})
+        return out
 
     monkeypatch.setattr(SingleStreamBlock, "__call__", spy)
-    model(**_inputs())
-    assert captured["dtype"] == jnp.bfloat16, (
-        f"expected the activation entering the single-block stack to stay "
-        f"bf16, got {captured['dtype']} (condition_embedding merge likely "
-        f"promoted it back to fp32)"
-    )
+    extras = {} if vec_in_dim is None else {"cond_vec": jnp.ones((1, vec_in_dim))}
+    model(**_inputs(), **extras)
+    assert len(captured) == 2  # depth_single_blocks
+    for block, dtypes in enumerate(captured):
+        promoted = {name: d for name, d in dtypes.items() if d != jnp.bfloat16}
+        assert not promoted, f"block {block}: promoted out of bf16: {promoted}"

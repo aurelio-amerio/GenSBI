@@ -123,7 +123,8 @@ class FieldDiT(nnx.Module):
     meeting-grid rope2d obs ids and absolute cond ids are built internally.
 
     With ``guidance_embed=True`` the call also takes ``cond_vec``, a global
-    conditioning vector of shape ``(batch, vec_in_dim)``; ``guidance`` is its
+    conditioning vector of shape ``(batch, vec_in_dim)``: a batch of 1 is
+    broadcast, otherwise it must equal the batch of ``obs``. ``guidance`` is its
     deprecated alias.
     """
 
@@ -211,9 +212,6 @@ class FieldDiT(nnx.Module):
         # internally via promote_dtype.
         obs = jnp.asarray(obs, dtype=jnp.float32)
         cond = jnp.asarray(cond, dtype=jnp.float32)
-        cond_vec = resolve_cond_vec(
-            cond_vec, guidance, vec_in_dim=self.vec_in_dim, model_name="FieldDiT"
-        )
 
         if obs.ndim != 4:
             raise ValueError(
@@ -228,6 +226,13 @@ class FieldDiT(nnx.Module):
             raise ValueError(
                 f"obs has {obs.shape[-1]} channels, expected in_channels={self.in_channels}"
             )
+        cond_vec = resolve_cond_vec(
+            cond_vec,
+            guidance,
+            vec_in_dim=self.vec_in_dim,
+            batch_size=obs.shape[0],
+            model_name="FieldDiT",
+        )
 
         # timestep sinusoid in f32 (bf16 t quantizes t*1000 to ~2.0 ulp);
         # cast only the finished embedding to the model dtype

@@ -19,6 +19,7 @@ def resolve_cond_vec(
     guidance: Array | None,
     *,
     vec_in_dim: int | None,
+    batch_size: int,
     model_name: str,
 ) -> Array | None:
     """Validate the conditioning vector given to a model.
@@ -26,27 +27,31 @@ def resolve_cond_vec(
     Parameters
     ----------
     cond_vec : Array or None
-        Conditioning vector of shape ``(batch, vec_in_dim)``. A 1D array of
-        shape ``(vec_in_dim,)`` is read as a batch of one.
+        Conditioning vector of shape ``(batch, vec_in_dim)``, with a batch of 1
+        (the same vector for every row of ``obs``) or of `batch_size`. A 1D
+        array of shape ``(vec_in_dim,)`` is read as a batch of one.
     guidance : Array or None
         Deprecated alias of `cond_vec`.
     vec_in_dim : int or None
         Width of the vector the model was built for, ``None`` if the model
         takes no vector.
+    batch_size : int
+        Batch of the ``obs`` the vector is given with.
     model_name : str
         Name of the model, used in the messages.
 
     Returns
     -------
     Array or None
-        The vector as a float32 array of shape ``(batch, vec_in_dim)``, or
-        ``None`` if the model takes no vector.
+        The vector as a float32 array of shape ``(batch, vec_in_dim)``, its
+        batch being 1 or `batch_size`, or ``None`` if the model takes no vector.
 
     Raises
     ------
     ValueError
-        If both names are given, if the vector is missing or unexpected, or if
-        its shape does not match `vec_in_dim`.
+        If both names are given, if the vector is missing or unexpected, if its
+        shape does not match `vec_in_dim`, or if its batch is neither 1 nor
+        `batch_size`.
 
     Warns
     -----
@@ -81,11 +86,19 @@ def resolve_cond_vec(
             f"`cond_vec` of shape (batch, {vec_in_dim})."
         )
 
+    given_shape = jnp.shape(cond_vec)
     cond_vec = jnp.atleast_2d(jnp.asarray(cond_vec, dtype=jnp.float32))
     if cond_vec.ndim != 2 or cond_vec.shape[-1] != vec_in_dim:
         raise ValueError(
             f"{model_name} was built with vec_in_dim={vec_in_dim} and expects "
-            f"`cond_vec` of shape (batch, {vec_in_dim}), got {cond_vec.shape}."
+            f"`cond_vec` of shape (batch, {vec_in_dim}), got {given_shape}."
+        )
+    if cond_vec.shape[0] not in (1, batch_size):
+        raise ValueError(
+            f"{model_name} got `cond_vec` with a batch of {cond_vec.shape[0]} for "
+            f"`obs` with a batch of {batch_size}; the batch of `cond_vec` must be 1 "
+            "or that of `obs`. The exact divergence in `log_prob` evaluates one row "
+            "of `obs` at a time and only takes a batch of 1."
         )
     return cond_vec
 

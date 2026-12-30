@@ -114,7 +114,7 @@ params = Flux1Params(
 - **val_emb_dim**: Features per head for value embedding. **Required when `id_merge_mode="concat"`**.
 - **id_emb_dim**: Features per head for ID embedding. **Required when `id_merge_mode="concat"`**. A good starting ratio for `val_emb_dim : id_emb_dim` is **1:1**.
 - **guidance_embed**: Deprecated and has no effect on the model; setting `vec_in_dim` is enough. `True` gives a `DeprecationWarning`, or a `ValueError` if `vec_in_dim` is `None`.
-- **param_dtype**: Data type for model parameters. Default: `jnp.bfloat16`. Use this to reduce memory usage. Switch to `jnp.float32` if you encounter numerical stability issues.
+- **param_dtype**: Data type in which the parameters are stored. Default: `jnp.float32`; keep it for training. The compute data type is a separate parameter, `dtype` (default: `jnp.bfloat16`); set that one to `jnp.float32` if you encounter numerical stability issues.
 
 ### Global Conditioning Vector
 
@@ -126,7 +126,7 @@ The pipeline does not supply `cond_vec`. For training, wrap Flux1 in a small `nn
 samples = pipeline.sample(key, x_o, model_extras={"cond_vec": cond_vec})  # cond_vec: (1, vec_in_dim)
 ```
 
-This vector has shape `(1, vec_in_dim)` and applies to one observation. `sample_batched` passes the same `model_extras` to every condition, so observations that each need their own vector are sampled one by one with `sample` or `get_sampler`. Do not pass an `(n_conditions, vec_in_dim)` array to `sample_batched`: its rows would be matched to samples, not to conditions.
+This vector has shape `(1, vec_in_dim)` and applies to one observation; exact `log_prob` likewise takes one `(1, vec_in_dim)` vector per call. `sample_batched` passes the same `model_extras` to every condition, so observations that each need their own vector are sampled one by one with `sample` or `get_sampler`. Do not pass an `(n_conditions, vec_in_dim)` array to `sample_batched`: its rows would be matched to samples, not to conditions.
 
 ### Notes on Flux1
 
@@ -224,7 +224,7 @@ params = Flux1JointParams(
 - **dim_joint**: The number of variables to be modeled jointly. This equates to the sequence length of the target tokens.
 - **id_merge_mode**: String specifying the embedding strategy (e.g., `"sum"`, `"concat"`). Default: `"sum"`.
 - **guidance_embed**: Deprecated and has no effect on the model; setting `vec_in_dim` is enough. `True` gives a `DeprecationWarning`, or a `ValueError` if `vec_in_dim` is `None`.
-- **param_dtype**: Data type for model parameters. Default: `jnp.bfloat16`.
+- **param_dtype**: Data type in which the parameters are stored. Default: `jnp.float32`; keep it for training. The compute data type is a separate parameter, `dtype` (default: `jnp.bfloat16`).
 
 ### Global Conditioning Vector
 
@@ -236,7 +236,7 @@ The pipeline does not supply `cond_vec`. For training, wrap Flux1Joint in a smal
 samples = pipeline.sample(key, x_o, model_extras={"cond_vec": cond_vec})  # cond_vec: (1, vec_in_dim)
 ```
 
-This vector has shape `(1, vec_in_dim)` and applies to one observation. `sample_batched` passes the same `model_extras` to every condition, so observations that each need their own vector are sampled one by one with `sample` or `get_sampler`. Do not pass an `(n_conditions, vec_in_dim)` array to `sample_batched`: its rows would be matched to samples, not to conditions.
+This vector has shape `(1, vec_in_dim)` and applies to one observation; exact `log_prob` likewise takes one `(1, vec_in_dim)` vector per call. `sample_batched` passes the same `model_extras` to every condition, so observations that each need their own vector are sampled one by one with `sample` or `get_sampler`. Do not pass an `(n_conditions, vec_in_dim)` array to `sample_batched`: its rows would be matched to samples, not to conditions.
 
 ### Notes on Flux1Joint
 

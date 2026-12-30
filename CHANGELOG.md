@@ -58,9 +58,11 @@ still bite code written against the first tutorials are collected in
   now build the vector layer and require `cond_vec` ([#66]). This changes the
   parameter tree, so old weights of such a model do not load.
 - A `cond_vec` / `guidance` given to a model without the layer is now an error
-  ([#66]); `guidance` used to be ignored. In the experimental models this holds
-  too, and `cond_vec` sits before `guidance` in the signature, so a positional
-  `encoder_key` of the glue embedders moves by one.
+  ([#66]); `guidance` used to be ignored. So is a vector whose batch is neither
+  1 nor that of `obs`. This holds in the experimental models too.
+- `cond_vec` sits before `guidance` in the signatures ([#66]): the 7th
+  positional argument of `ConditionalWrapper` is now `cond_vec`, and a
+  positional `encoder_key` of the experimental glue embedders moves by one.
 
 ### Changed
 

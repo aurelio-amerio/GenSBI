@@ -257,6 +257,21 @@ def test_log_prob_cond_vec_changes_value(pipeline):
     assert not np.allclose(lp1, lp2)
 
 
+def test_exact_log_prob_rejects_per_row_cond_vec(pipeline):
+    """The exact divergence evaluates one row at a time, so it cannot match a
+    vector to each row: this has to be an error, not a wrong density."""
+    log_prob = pipeline.get_log_prob_fn(
+        x_o[:1],
+        use_ema=False,
+        method="Euler",
+        step_size=0.25,
+        exact_divergence=True,
+        model_extras={"cond_vec": jnp.repeat(v1, obs.shape[0], axis=0)},
+    )
+    with pytest.raises(ValueError, match="batch of"):
+        log_prob(obs)
+
+
 def test_save_load_model_with_vector(tmp_path):
     config = _write_config(tmp_path, "config_flow_flux.yaml", vec_in_dim=VEC_IN_DIM)
     saved = _flux1_from_config(config, tmp_path / "checkpoints")

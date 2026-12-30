@@ -405,10 +405,11 @@ class Flux1(nnx.Module):
             Unused.
         cond_vec : Array or None, optional
             Global conditioning vector, shape ``(batch, vec_in_dim)``; a batch
-            of 1 broadcasts, and a 1-D array ``(vec_in_dim,)`` is read as a
-            batch of one. It is the same for every token and is added to the
-            time embedding. Required if the model was built with `vec_in_dim`,
-            not accepted otherwise.
+            of 1 broadcasts, otherwise it must equal the batch of `obs`. A 1-D
+            array ``(vec_in_dim,)`` is read as a batch of one. The vector is
+            the same for every token and is added to the time embedding.
+            Required if the model was built with `vec_in_dim`, not accepted
+            otherwise.
         guidance : Array or None, optional
             Deprecated alias of `cond_vec`.
 
@@ -455,6 +456,7 @@ class Flux1(nnx.Module):
             cond_vec,
             guidance,
             vec_in_dim=self.params.vec_in_dim,
+            batch_size=obs.shape[0],
             model_name="Flux1",
         )
         if cond_vec is not None:

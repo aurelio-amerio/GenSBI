@@ -11,9 +11,13 @@ from gensbi.models.core.cond_vec import (
 )
 
 
-def _resolve(cond_vec=None, guidance=None, vec_in_dim=4):
+def _resolve(cond_vec=None, guidance=None, vec_in_dim=4, batch_size=2):
     return resolve_cond_vec(
-        cond_vec, guidance, vec_in_dim=vec_in_dim, model_name="Model"
+        cond_vec,
+        guidance,
+        vec_in_dim=vec_in_dim,
+        batch_size=batch_size,
+        model_name="Model",
     )
 
 
@@ -63,6 +67,23 @@ def test_resolve_wrong_width_raises():
 def test_resolve_wrong_rank_raises():
     with pytest.raises(ValueError, match="shape"):
         _resolve(cond_vec=jnp.ones((2, 3, 4)))
+
+
+def test_resolve_shape_error_reports_the_given_shape():
+    with pytest.raises(ValueError, match=r"got \(4,\)"):
+        _resolve(cond_vec=jnp.ones((4,)), vec_in_dim=1)
+
+
+@pytest.mark.parametrize("batch", [1, 3])
+def test_resolve_accepts_batch_one_or_equal(batch):
+    out = _resolve(cond_vec=jnp.ones((batch, 4)), batch_size=3)
+    assert out.shape == (batch, 4)
+
+
+@pytest.mark.parametrize("batch, batch_size", [(2, 3), (3, 1)])
+def test_resolve_batch_mismatch_raises(batch, batch_size):
+    with pytest.raises(ValueError, match=f"batch of {batch}.*batch of {batch_size}"):
+        _resolve(cond_vec=jnp.ones((batch, 4)), batch_size=batch_size)
 
 
 def test_cond_vec_kwargs_drops_none():

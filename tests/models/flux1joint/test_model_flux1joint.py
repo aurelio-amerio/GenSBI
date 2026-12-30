@@ -240,6 +240,15 @@ def test_flux1joint_cond_vec_errors():
         init_test_model_joint_sum()(**_vec_inputs(), cond_vec=jnp.ones((2, 4)))
 
 
+@pytest.mark.parametrize("obs_batch, vec_batch", [(1, 2), (2, 3)])
+def test_flux1joint_cond_vec_batch_mismatch_raises(obs_batch, vec_batch):
+    model = Flux1Joint(_vec_params())
+    inp = _vec_inputs()
+    inp.update({name: inp[name][:obs_batch] for name in ("t", "obs")})
+    with pytest.raises(ValueError, match="batch of"):
+        model(**inp, cond_vec=jnp.ones((vec_batch, 4)))
+
+
 def test_flux1joint_guidance_alias_warns_and_matches():
     model = Flux1Joint(_vec_params())
     v = _two_vectors()[0]
