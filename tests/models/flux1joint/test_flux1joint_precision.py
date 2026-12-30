@@ -7,10 +7,10 @@ from gensbi.models.flux1.layers import SingleStreamBlock
 from tests.precision_utils import assert_tree_dtype
 
 
-def _make(dtype=jnp.bfloat16):
+def _make(dtype=jnp.bfloat16, vec_in_dim=None):
     params = Flux1JointParams(
         in_channels=1,
-        vec_in_dim=None,
+        vec_in_dim=vec_in_dim,
         mlp_ratio=3.0,
         num_heads=2,
         depth_single_blocks=2,
@@ -62,6 +62,13 @@ def test_bf16_close_to_fp32():
     assert o16.dtype == jnp.float32
     err = jnp.max(jnp.abs(o32 - o16)) / (jnp.max(jnp.abs(o32)) + 1e-6)
     assert err < 2e-2, f"bf16 compute deviates {err} from fp32"
+
+
+def test_flux1joint_cond_vec_bf16_emits_fp32():
+    model = _make(jnp.bfloat16, vec_in_dim=4)
+    out = model(**_inputs(), cond_vec=jnp.ones((1, 4), jnp.float32))
+    assert out.dtype == jnp.float32
+    assert_tree_dtype(nnx.to_pure_dict(nnx.state(model, nnx.Param)), jnp.float32)
 
 
 def test_single_block_stream_is_bf16_after_condition_merge(monkeypatch):

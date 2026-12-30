@@ -1,4 +1,5 @@
 # %%
+import inspect
 import os
 
 os.environ["JAX_PLATFORMS"] = "cpu"
@@ -147,9 +148,8 @@ def test_flux1joint_ndim_error():
         model(t=t, obs=x, node_ids=node_ids, condition_mask=condition_mask)
 
 
-def test_flux1joint_guidance_embed():
-    """Test model with guidance_embed=True."""
-    params = Flux1JointParams(
+def _vec_params(**overrides):
+    kwargs = dict(
         in_channels=1,
         vec_in_dim=4,
         mlp_ratio=3.0,
@@ -163,23 +163,105 @@ def test_flux1joint_guidance_embed():
         dim_joint=4,
         id_merge_mode="concat",
         id_embedding_strategy="absolute",
-        guidance_embed=True,
         param_dtype=jnp.bfloat16,
     )
-    model = Flux1Joint(params)
+    kwargs.update(overrides)
+    return Flux1JointParams(**kwargs)
 
-    x = jnp.ones((2, 4, 1))
-    t = jnp.ones((2, 1))
-    node_ids = jnp.arange(4).reshape(1, -1, 1)
-    condition_mask = jnp.zeros((1, 4, 1))
-    guidance = jnp.ones((2, 4))
 
-    out = model(t=t, obs=x, node_ids=node_ids, condition_mask=condition_mask, guidance=guidance)
-    assert out.shape == (2, 4, 1)
+def _vec_inputs():
+    return dict(
+        t=jnp.ones((2, 1)),
+        obs=jnp.ones((2, 4, 1)),
+        node_ids=jnp.arange(4).reshape(1, -1, 1),
+        condition_mask=jnp.zeros((1, 4, 1)),
+    )
 
-    # Without guidance should raise ValueError
-    with pytest.raises(ValueError, match="guidance strength"):
-        model(t=t, obs=x, node_ids=node_ids, condition_mask=condition_mask, guidance=None)
+
+def _two_vectors():
+    v = jnp.arange(8.0).reshape(2, 4) / 8
+    return v, -v
+
+
+def test_flux1joint_cond_vec_builds_without_guidance_embed():
+    model = Flux1Joint(_vec_params())
+    assert type(model.vector_in).__name__ == "MLPEmbedder"
+
+
+def test_flux1joint_cond_vec_changes_output():
+    model = Flux1Joint(_vec_params())
+    v1, v2 = _two_vectors()
+    out1 = model(**_vec_inputs(), cond_vec=v1)
+    out2 = model(**_vec_inputs(), cond_vec=v2)
+    assert out1.shape == _vec_inputs()["obs"].shape
+    assert not jnp.allclose(out1, out2)
+
+
+def test_flux1joint_cond_vec_broadcasts_batch_one():
+    model = Flux1Joint(_vec_params())
+    v = _two_vectors()[0][:1]
+    out1 = model(**_vec_inputs(), cond_vec=v)
+    out2 = model(**_vec_inputs(), cond_vec=jnp.repeat(v, 2, axis=0))
+    assert jnp.allclose(out1, out2)
+
+
+def test_flux1joint_cond_vec_positional():
+    """The vector is the 5th positional argument and `edge_mask` stays 6th."""
+    model = Flux1Joint(_vec_params())
+    inp = _vec_inputs()
+    v = _two_vectors()[0]
+    out1 = model(
+        inp["t"], inp["obs"], inp["node_ids"], inp["condition_mask"], v, None
+    )
+    assert jnp.allclose(out1, model(**inp, cond_vec=v))
+    bound = inspect.signature(model.__call__).bind(1, 2, 3, 4, 5, 6)
+    assert bound.arguments["cond_vec"] == 5
+    assert bound.arguments["edge_mask"] == 6
+
+
+def test_flux1joint_cond_vec_gradients_reach_vector_in():
+    model = Flux1Joint(_vec_params())
+    v = _two_vectors()[0]
+
+    def loss_fn(m):
+        return jnp.sum(m(**_vec_inputs(), cond_vec=v))
+
+    grads = nnx.grad(loss_fn)(model)
+    assert jnp.any(grads["vector_in"]["in_layer"]["kernel"][...] != 0)
+
+
+def test_flux1joint_cond_vec_errors():
+    model = Flux1Joint(_vec_params())
+    with pytest.raises(ValueError, match="needs `cond_vec`"):
+        model(**_vec_inputs())
+    with pytest.raises(ValueError, match="vec_in_dim"):
+        model(**_vec_inputs(), cond_vec=jnp.ones((2, 3)))
+    with pytest.raises(ValueError, match="vec_in_dim=None"):
+        init_test_model_joint_sum()(**_vec_inputs(), cond_vec=jnp.ones((2, 4)))
+
+
+def test_flux1joint_guidance_alias_warns_and_matches():
+    model = Flux1Joint(_vec_params())
+    v = _two_vectors()[0]
+    expected = model(**_vec_inputs(), cond_vec=v)
+    with pytest.warns(DeprecationWarning, match="guidance") as record:
+        out = model(**_vec_inputs(), guidance=v)
+    assert jnp.allclose(out, expected)
+    # the warning points at the caller, not at library internals
+    assert record[0].filename == __file__
+
+
+def test_flux1joint_guidance_embed_deprecated():
+    with pytest.warns(DeprecationWarning, match="guidance_embed") as record:
+        _vec_params(guidance_embed=True)
+    assert record[0].filename == __file__
+    with pytest.raises(ValueError, match="vec_in_dim"):
+        _vec_params(guidance_embed=True, vec_in_dim=None)
+
+
+def test_flux1joint_param_tree_unchanged_without_vector():
+    state = nnx.to_flat_state(nnx.state(init_test_model_joint_sum()))
+    assert not any("vector_in" in path for path, _ in state)
 
 
 def test_flux1joint_params_unknown_merge_mode():
