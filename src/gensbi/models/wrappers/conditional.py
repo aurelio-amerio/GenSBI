@@ -8,7 +8,9 @@ handling proper input expansion and calling conventions for conditional inferenc
 from jax import Array
 
 
+from gensbi.models.core.cond_vec import cond_vec_kwargs
 from gensbi.utils.model_wrapping import ModelWrapper, _expand_dims, _expand_time
+
 
 class ConditionalWrapper(ModelWrapper):
     """
@@ -36,6 +38,7 @@ class ConditionalWrapper(ModelWrapper):
         cond: Array,
         cond_ids: Array,
         conditioned: bool | Array = True,
+        cond_vec: Array | None = None,
         guidance: Array | None = None,
         **kwargs,
     ) -> Array:
@@ -56,8 +59,16 @@ class ConditionalWrapper(ModelWrapper):
                 Conditioning identifiers.
             conditioned : bool | Array, optional
                 Whether to use conditioning. Defaults to True.
+            cond_vec : Array | None, optional
+                Global conditioning vector, shape ``(batch, vec_in_dim)``: a
+                second, small conditioning input, the same for every token,
+                which the model adds to its time embedding. Passed to the model
+                only if given.
             guidance : Array | None, optional
-                Optional guidance input.
+                Deprecated alias of `cond_vec`, passed to the model under this
+                name and only if given.
+            **kwargs
+                Additional keyword arguments passed to the model.
 
         Returns
         -------
@@ -77,6 +88,6 @@ class ConditionalWrapper(ModelWrapper):
             obs_ids=obs_ids,
             cond_ids=cond_ids,
             conditioned=conditioned,
-            guidance=guidance,
+            **cond_vec_kwargs(cond_vec, guidance),
             **kwargs,
         )

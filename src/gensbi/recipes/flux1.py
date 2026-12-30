@@ -55,6 +55,7 @@ def parse_flux1_params(config_path: str):
         id_embedding_strategy=tuple(
             model_params.get("id_embedding_strategy", ("absolute", "absolute"))
         ),
+        guidance_embed=model_params.get("guidance_embed", False),
         param_dtype=getattr(jnp, model_params.get("param_dtype", "float32")),
         dtype=getattr(jnp, model_params.get("dtype", "bfloat16")),
     )
