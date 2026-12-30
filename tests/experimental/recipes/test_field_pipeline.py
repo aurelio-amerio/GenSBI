@@ -47,6 +47,35 @@ def test_wrapper_broadcasts_batch1_cond_to_obs_batch():
     assert m.seen["cond"] == (4, 3, 1)
 
 
+class _KwargsModel(nnx.Module, pytree=False):
+    """Records the keyword arguments it was given."""
+
+    def __init__(self):
+        self.seen = {}
+
+    def __call__(self, *, t, obs, cond, obs_ids=None, cond_ids=None,
+                 conditioned=True, **kwargs):
+        self.seen = dict(kwargs)
+        return obs
+
+
+@pytest.mark.parametrize("name", ["cond_vec", "guidance"])
+def test_wrapper_forwards_cond_vec_under_its_name(name):
+    m = _KwargsModel()
+    w = FieldConditionalWrapper(m)
+    vec = jnp.ones((1, 4))
+    w(t=jnp.array(0.5), obs=jnp.ones((8, 8, 1)), cond=jnp.ones((3,)), **{name: vec})
+    assert list(m.seen) == [name]
+    assert m.seen[name] is vec
+
+
+def test_wrapper_passes_no_cond_vec_when_none_given():
+    m = _KwargsModel()
+    w = FieldConditionalWrapper(m)
+    w(t=jnp.array(0.5), obs=jnp.ones((8, 8, 1)), cond=jnp.ones((3,)))
+    assert m.seen == {}
+
+
 import tempfile
 
 from gensbi.core import FlowMatchingMethod

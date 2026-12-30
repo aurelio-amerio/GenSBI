@@ -222,17 +222,18 @@ class PixelDiT(nnx.Module):
         obs_ids=None,      # accepted & ignored (pipeline compatibility)
         cond_ids=None,     # accepted & ignored
         conditioned=True,  # only True supported (CFG/null-cond is deferred)
-        guidance=None,
+        cond_vec=None,     # not supported
+        guidance=None,     # deprecated alias of cond_vec, not supported
     ):
         if conditioned is not True:
             raise NotImplementedError(
                 "PixelDiT has no unconditional path yet (CFG / null-conditioning "
                 f"is deferred work); got conditioned={conditioned!r}"
             )
-        if guidance is not None:
+        if cond_vec is not None or guidance is not None:
             raise ValueError(
-                "PixelDiT has no guidance embedding; got "
-                f"guidance={guidance!r}"
+                "PixelDiT takes no conditioning vector; got "
+                f"cond_vec={cond_vec!r}, guidance={guidance!r}"
             )
 
         # models-emit-fp32 contract: inputs are cast to fp32 at the model
