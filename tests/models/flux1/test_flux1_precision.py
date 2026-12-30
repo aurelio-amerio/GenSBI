@@ -67,6 +67,19 @@ def test_bf16_close_to_fp32():
     assert err < 2e-2, f"bf16 compute deviates {err} from fp32"
 
 
+def test_flux1_cond_vec_bf16_emits_fp32():
+    params = Flux1Params(
+        in_channels=1, vec_in_dim=4, context_in_dim=1, mlp_ratio=2.0,
+        num_heads=2, depth=1, depth_single_blocks=1, qkv_bias=False,
+        rngs=nnx.Rngs(0), dim_obs=3, dim_cond=4, axes_dim=[4],
+        dtype=jnp.bfloat16,
+    )
+    model = Flux1(params)
+    out = model(**_inputs(), cond_vec=jnp.ones((2, 4), jnp.float32))
+    assert out.dtype == jnp.float32
+    assert_tree_dtype(nnx.to_pure_dict(nnx.state(model, nnx.Param)), jnp.float32)
+
+
 def test_double_stream_is_bf16_after_id_embedding_merge(monkeypatch):
     """Regression test: the fp32 id-embedding tables produced by FeatureEmbedder
     for non-"absolute" strategies (pos1d/pos2d precomputed sinusoidal tables are

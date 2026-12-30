@@ -443,9 +443,8 @@ def test_flux_ndim_error():
         model(t=t, obs=obs, obs_ids=obs_ids, cond=cond, cond_ids=cond_ids)
 
 
-def test_flux_guidance_embed():
-    """Test model with guidance_embed=True."""
-    params = Flux1Params(
+def _vec_params(**overrides):
+    kwargs = dict(
         in_channels=1,
         vec_in_dim=4,
         context_in_dim=1,
@@ -457,25 +456,103 @@ def test_flux_guidance_embed():
         dim_obs=3,
         dim_cond=5,
         qkv_bias=True,
-        guidance_embed=True,
         rngs=get_rngs(),
         param_dtype=jnp.bfloat16,
     )
-    model = Flux1(params)
+    kwargs.update(overrides)
+    return Flux1Params(**kwargs)
 
-    obs = jnp.ones((2, 3, 1))
-    cond = jnp.ones((2, 5, 1))
-    obs_ids = jnp.zeros((1, 3, 2), dtype=jnp.int32)
-    cond_ids = jnp.zeros((1, 5, 2), dtype=jnp.int32)
-    t = jnp.ones((2,))
-    guidance = jnp.ones((2, 4))
 
-    out = model(t=t, obs=obs, obs_ids=obs_ids, cond=cond, cond_ids=cond_ids, guidance=guidance)
-    assert out.shape == (2, 3, 1)
+def _vec_inputs():
+    return dict(
+        t=jnp.ones((2,)),
+        obs=jnp.ones((2, 3, 1)),
+        obs_ids=jnp.zeros((1, 3, 2), dtype=jnp.int32),
+        cond=jnp.ones((2, 5, 1)),
+        cond_ids=jnp.zeros((1, 5, 2), dtype=jnp.int32),
+    )
 
-    # Without guidance should raise ValueError
-    with pytest.raises(ValueError, match="guidance strength"):
-        model(t=t, obs=obs, obs_ids=obs_ids, cond=cond, cond_ids=cond_ids, guidance=None)
+
+def _two_vectors():
+    v = jnp.arange(8.0).reshape(2, 4) / 8
+    return v, -v
+
+
+def test_flux_cond_vec_builds_without_guidance_embed():
+    model = Flux1(_vec_params())
+    assert type(model.vector_in).__name__ == "MLPEmbedder"
+
+
+def test_flux_cond_vec_changes_output():
+    model = Flux1(_vec_params())
+    v1, v2 = _two_vectors()
+    out1 = model(**_vec_inputs(), cond_vec=v1)
+    out2 = model(**_vec_inputs(), cond_vec=v2)
+    assert out1.shape == _vec_inputs()["obs"].shape
+    assert not jnp.allclose(out1, out2)
+
+
+def test_flux_cond_vec_broadcasts_batch_one():
+    model = Flux1(_vec_params())
+    v = _two_vectors()[0][:1]
+    out1 = model(**_vec_inputs(), cond_vec=v)
+    out2 = model(**_vec_inputs(), cond_vec=jnp.repeat(v, 2, axis=0))
+    assert jnp.allclose(out1, out2)
+
+
+def test_flux_cond_vec_positional():
+    model = Flux1(_vec_params())
+    inp = _vec_inputs()
+    v = _two_vectors()[0]
+    out1 = model(
+        inp["t"], inp["obs"], inp["obs_ids"], inp["cond"], inp["cond_ids"], True, v
+    )
+    assert jnp.allclose(out1, model(**inp, cond_vec=v))
+
+
+def test_flux_cond_vec_gradients_reach_vector_in():
+    model = Flux1(_vec_params())
+    v = _two_vectors()[0]
+
+    def loss_fn(m):
+        return jnp.sum(m(**_vec_inputs(), cond_vec=v))
+
+    grads = nnx.grad(loss_fn)(model)
+    assert jnp.any(grads["vector_in"]["in_layer"]["kernel"][...] != 0)
+
+
+def test_flux_cond_vec_errors():
+    model = Flux1(_vec_params())
+    with pytest.raises(ValueError, match="needs `cond_vec`"):
+        model(**_vec_inputs())
+    with pytest.raises(ValueError, match="vec_in_dim"):
+        model(**_vec_inputs(), cond_vec=jnp.ones((2, 3)))
+    with pytest.raises(ValueError, match="vec_in_dim=None"):
+        init_test_model_standard()(**_vec_inputs(), cond_vec=jnp.ones((2, 4)))
+
+
+def test_flux_guidance_alias_warns_and_matches():
+    model = Flux1(_vec_params())
+    v = _two_vectors()[0]
+    expected = model(**_vec_inputs(), cond_vec=v)
+    with pytest.warns(DeprecationWarning, match="guidance") as record:
+        out = model(**_vec_inputs(), guidance=v)
+    assert jnp.allclose(out, expected)
+    # the warning points at the caller, not at library internals
+    assert record[0].filename == __file__
+
+
+def test_flux_guidance_embed_deprecated():
+    with pytest.warns(DeprecationWarning, match="guidance_embed") as record:
+        _vec_params(guidance_embed=True)
+    assert record[0].filename == __file__
+    with pytest.raises(ValueError, match="vec_in_dim"):
+        _vec_params(guidance_embed=True, vec_in_dim=None)
+
+
+def test_flux_param_tree_unchanged_without_vector():
+    state = nnx.to_flat_state(nnx.state(init_test_model_standard()))
+    assert not any("vector_in" in path for path, _ in state)
 
 
 def test_flux_cond_broadcast():
