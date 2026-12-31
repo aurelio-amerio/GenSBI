@@ -126,7 +126,7 @@ The pipeline does not supply `cond_vec`. For training, wrap Flux1 in a small `nn
 samples = pipeline.sample(key, x_o, model_extras={"cond_vec": cond_vec})  # cond_vec: (1, vec_in_dim)
 ```
 
-This vector has shape `(1, vec_in_dim)` and applies to one observation; exact `log_prob` likewise takes one `(1, vec_in_dim)` vector per call. `sample_batched` passes the same `model_extras` to every condition, so observations that each need their own vector are sampled one by one with `sample` or `get_sampler`. Do not pass an `(n_conditions, vec_in_dim)` array to `sample_batched`: its rows would be matched to samples, not to conditions.
+In `sample` and `log_prob` the vector has shape `(1, vec_in_dim)`, since they take one observation. `sample_batched` takes one row per observation, shape `(n_observations, vec_in_dim)`, and samples observation `i` with row `i`; a `(1, vec_in_dim)` vector is shared by all of them.
 
 ### Notes on Flux1
 
@@ -236,7 +236,7 @@ The pipeline does not supply `cond_vec`. For training, wrap Flux1Joint in a smal
 samples = pipeline.sample(key, x_o, model_extras={"cond_vec": cond_vec})  # cond_vec: (1, vec_in_dim)
 ```
 
-This vector has shape `(1, vec_in_dim)` and applies to one observation; exact `log_prob` likewise takes one `(1, vec_in_dim)` vector per call. `sample_batched` passes the same `model_extras` to every condition, so observations that each need their own vector are sampled one by one with `sample` or `get_sampler`. Do not pass an `(n_conditions, vec_in_dim)` array to `sample_batched`: its rows would be matched to samples, not to conditions.
+In `sample` and `log_prob` the vector has shape `(1, vec_in_dim)`, since they take one observation. `sample_batched` takes one row per observation, shape `(n_observations, vec_in_dim)`, and samples observation `i` with row `i`; a `(1, vec_in_dim)` vector is shared by all of them.
 
 ### Notes on Flux1Joint
 

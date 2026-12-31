@@ -38,6 +38,9 @@ still bite code written against the first tutorials are collected in
   `vec_in_dim` alone, also in a YAML config, builds the layer for it in `Flux1`
   and `Flux1Joint`. The experimental `FieldDiT`, glue embedders and
   `FieldConditionalWrapper` take the argument too.
+- `sample_batched` takes one `cond_vec` per condition in `model_extras`
+  ([#66]): with shape `(n_conditions, vec_in_dim)`, condition `i` is sampled
+  with row `i`. Other extras are still passed unchanged to every condition.
 
 ### Breaking
 

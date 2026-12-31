@@ -36,6 +36,7 @@ from gensbi.models.flux1.layers import MLPEmbedder
 from gensbi.recipes import Flux1FlowPipeline, Flux1JointFlowPipeline
 from gensbi.recipes.flux1 import parse_flux1_params
 from gensbi.recipes.flux1joint import parse_flux1joint_params
+from gensbi.recipes.pipeline import _condition_extras
 
 CONFIGS = Path(__file__).parent / "configs"
 
@@ -240,6 +241,84 @@ def test_sample_batched_cond_vec_shared_by_conditions(pipeline):
             model_extras={"cond_vec": v1},
         )
         np.testing.assert_allclose(s1[:, i], sampler(keys_per_cond[i], 4), atol=1e-5)
+
+
+@pytest.mark.parametrize(
+    "nsamples, chunk_size",
+    [
+        (4, None),
+        (2, None),  # as many samples as conditions: rows must not go to samples
+        (4, 3),
+    ],
+)
+def test_sample_batched_cond_vec_per_condition(pipeline, nsamples, chunk_size):
+    """Row ``i`` of a ``(n_conditions, vec_in_dim)`` vector goes with ``x_o[i]``."""
+    key = jax.random.PRNGKey(1)
+    kwargs = dict(
+        nsamples=nsamples,
+        chunk_size=chunk_size,
+        use_ema=False,
+        step_size=0.25,
+        show_progress_bars=False,
+    )
+    per_condition = pipeline.sample_batched(
+        key, x_o, model_extras={"cond_vec": jnp.concatenate([v1, v2])}, **kwargs
+    )
+    all_v1, all_v2 = (
+        pipeline.sample_batched(key, x_o, model_extras={"cond_vec": v}, **kwargs)
+        for v in (v1, v2)
+    )
+    assert per_condition.shape == (nsamples, 2, dim_obs, 2)
+    np.testing.assert_allclose(per_condition[:, 0], all_v1[:, 0], atol=1e-5)
+    np.testing.assert_allclose(per_condition[:, 1], all_v2[:, 1], atol=1e-5)
+    assert not np.allclose(per_condition[:, 1], all_v1[:, 1])
+
+
+def test_sample_batched_guidance_alias_per_condition(pipeline):
+    key = jax.random.PRNGKey(1)
+    vectors = jnp.concatenate([v1, v2])
+    kwargs = dict(
+        nsamples=2, use_ema=False, step_size=0.25, show_progress_bars=False
+    )
+    expected = pipeline.sample_batched(
+        key, x_o, model_extras={"cond_vec": vectors}, **kwargs
+    )
+    with pytest.warns(DeprecationWarning, match="guidance"):
+        samples = pipeline.sample_batched(
+            key, x_o, model_extras={"guidance": vectors}, **kwargs
+        )
+    np.testing.assert_allclose(samples, expected, atol=1e-5)
+
+
+def test_sample_batched_1d_cond_vec_is_shared():
+    """A 1-D vector is one vector, also when its width is the number of conditions."""
+    extras = {"cond_vec": jnp.arange(2.0), "other": jnp.arange(2)}
+    for i in range(2):
+        assert _condition_extras(extras, i, 2) == extras
+
+
+def test_sample_batched_leaves_other_extras_whole():
+    """Only the vector has a row per condition: a raw key ``(2,)`` is not split."""
+    encoder_key = jax.random.PRNGKey(0)
+    extras = {"cond_vec": jnp.concatenate([v1, v2]), "encoder_key": encoder_key}
+    extras_1 = _condition_extras(extras, 1, 2)
+    np.testing.assert_array_equal(extras_1["cond_vec"], v2)
+    assert extras_1["encoder_key"] is encoder_key
+    assert extras["cond_vec"].shape == (2, VEC_IN_DIM)  # the caller's dict is kept
+
+
+def test_sample_batched_rejects_other_cond_vec_batch(pipeline):
+    # nsamples = 3 matches the rows, so the model itself would accept them
+    with pytest.raises(ValueError, match="3 rows for 2 conditions"):
+        pipeline.sample_batched(
+            jax.random.PRNGKey(1),
+            x_o,
+            nsamples=3,
+            use_ema=False,
+            step_size=0.25,
+            show_progress_bars=False,
+            model_extras={"cond_vec": jnp.ones((3, VEC_IN_DIM))},
+        )
 
 
 def test_log_prob_cond_vec_changes_value(pipeline):

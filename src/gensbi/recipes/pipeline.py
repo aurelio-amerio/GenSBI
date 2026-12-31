@@ -223,6 +223,49 @@ def _validate_chunk_size(chunk_size: Optional[int]) -> None:
         )
 
 
+def _condition_extras(model_extras: dict, i: int, n_conditions: int) -> dict:
+    """Model extras for condition ``i`` of a batch of conditions.
+
+    The global conditioning vector (``cond_vec``, or its deprecated alias
+    ``guidance``) may have one row per condition, of which row ``i`` is taken.
+    Every other extra is the same for all conditions: its axes have no known
+    meaning here (a raw PRNG key, for example, has shape ``(2,)``).
+
+    Parameters
+    ----------
+    model_extras : dict
+        The caller's model extras.
+    i : int
+        Index of the condition.
+    n_conditions : int
+        Number of conditions.
+
+    Returns
+    -------
+    dict
+        A new dict with the extras of condition ``i``.
+
+    Raises
+    ------
+    ValueError
+        If the vector has neither one row nor one row per condition.
+    """
+    extras = dict(model_extras)
+    for name in ("cond_vec", "guidance"):
+        vector = extras.get(name)
+        if vector is None or jnp.ndim(vector) != 2:
+            continue  # a single vector; the model checks its shape
+        n_rows = jnp.shape(vector)[0]
+        if n_rows not in (1, n_conditions):
+            raise ValueError(
+                f"`{name}` in model_extras has {n_rows} rows for {n_conditions} "
+                "conditions; pass one row per condition, or a single row to share."
+            )
+        if n_rows > 1:
+            extras[name] = jnp.asarray(vector)[i : i + 1]
+    return extras
+
+
 def _sample_concat_axis(sampler_kwargs: dict) -> int:
     """Axis carrying the sample dimension in a sampler's output.
 
@@ -2687,7 +2730,9 @@ class AbstractPipeline(abc.ABC):
             (a dict of extra keyword arguments for the model, e.g.
             ``{"encoder_key": key}``) is forwarded to the model for every
             condition; it cannot override ``cond``, ``obs_ids`` or
-            ``cond_ids``.
+            ``cond_ids``. A global conditioning vector ``cond_vec`` of shape
+            ``(B, vec_in_dim)`` is split like ``x_o``: condition ``i`` gets row
+            ``i``. With shape ``(1, vec_in_dim)`` it is shared by all.
 
         Returns
         -------
@@ -2701,14 +2746,16 @@ class AbstractPipeline(abc.ABC):
         # and merged into the per-condition extras below.
         user_extras = kwargs.pop("model_extras", None) or {}
 
+        B = x_o.shape[0]
+
         # Build the sampler once using the first condition for shape.
         # The sampler's JIT compilation traces model_extras by shape/dtype,
         # so calling it with different cond values (same shape) reuses the
         # compiled function — no recompilation per condition.
-        sampler = self.get_sampler(x_o[0:1], *args, model_extras=user_extras,
-                                   **kwargs)
+        sampler = self.get_sampler(
+            x_o[0:1], *args, model_extras=_condition_extras(user_extras, 0, B),
+            **kwargs)
 
-        B = x_o.shape[0]
         keys_per_cond = jax.random.split(key, B)
 
         if chunk_size is None or chunk_size >= nsamples:
@@ -2729,7 +2776,7 @@ class AbstractPipeline(abc.ABC):
                 "cond": cond_i,
                 "obs_ids": self.obs_ids,
                 "cond_ids": self.cond_ids,
-                **user_extras,
+                **_condition_extras(user_extras, i, B),
             }
             samples_i = _chunked_draw(
                 sampler,
