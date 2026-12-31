@@ -130,11 +130,13 @@ If later you decide to store more features per frequency bin (e.g., real/imag pa
 
 2. **Reduce learning rate**: Try `max_lr=1e-4` or lower.
 
-3. **Use float32 precision**: If using `bfloat16`, switch to `float32` in model parameters:
+3. **Use float32 precision**: `Flux1`, `Flux1Joint` and `Simformer` compute in `bfloat16` by default. Switch the compute data type to `float32`:
 
    ```python
-   params = Flux1Params(..., param_dtype=jnp.float32)
+   params = Flux1Params(..., dtype=jnp.float32)
    ```
+
+   Keep `param_dtype`, the data type in which the parameters are stored, at its default `jnp.float32`.
 
 4. **Gradient clipping**: Although not in default config, you may need to add gradient clipping to your custom optimizer.
 
@@ -159,7 +161,7 @@ If later you decide to store more features per frequency bin (e.g., real/imag pa
    training_config["multistep"] = 4  # Effective batch = batch_size * 4
    ```
 
-3. **Use bfloat16**: Switch model parameters to `param_dtype=jnp.bfloat16` (default for Flux1).
+3. **Compute in bfloat16**: Set `dtype=jnp.bfloat16` in the model parameters. This is already the default for `Flux1`, `Flux1Joint` and `Simformer`, so check that you have not changed it. Keep `param_dtype=jnp.float32` (the default) for training.
 
 4. **Reduce model size**: Decrease `depth`, `depth_single_blocks`, or `num_heads`.
 
