@@ -153,6 +153,13 @@ def test_guidance_raises():
         model(t, obs, cond, guidance=1.0)
 
 
+def test_cond_vec_raises():
+    model = _model()
+    t, obs, cond = _inputs()
+    with pytest.raises(ValueError, match="cond_vec"):
+        model(t, obs, cond, cond_vec=jnp.ones((2, 4)))
+
+
 def test_cond_2d_accepted_when_cond_in_channels_one():
     model = _model()  # cond_in_channels 1
     obs = jax.random.normal(jax.random.PRNGKey(1), (2, 16, 16, 1))

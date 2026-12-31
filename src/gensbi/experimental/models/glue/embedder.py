@@ -3,6 +3,7 @@ from jax import Array
 from jax import numpy as jnp
 from flax import nnx
 
+from gensbi.models.core.cond_vec import cond_vec_kwargs
 from gensbi.models.core.patching import patchify_2d
 
 from gensbi.experimental.models.autoencoders import AutoEncoder1D, AutoEncoder2D
@@ -35,6 +36,7 @@ class Embedded2DModel(nnx.Module):
         cond: Array,
         cond_ids: Array,
         conditioned: bool | Array = True,
+        cond_vec: Array | None = None,
         guidance: Array | None = None,
         encoder_key=None,
     ) -> Array:
@@ -56,8 +58,12 @@ class Embedded2DModel(nnx.Module):
         conditioned : bool or Array, optional
             Whether to apply conditioning (classifier-free guidance mask).
             Defaults to ``True``.
+        cond_vec : Array or None, optional
+            Global conditioning vector, shape ``(batch, vec_in_dim)``, the same
+            for every token. Passed to the SBI model only if given.
         guidance : Array or None, optional
-            Guidance scale for classifier-free guidance. ``None`` disables it.
+            Deprecated alias of `cond_vec`, passed to the SBI model under this
+            name and only if given.
         encoder_key : jax.random.PRNGKey or None, optional
             PRNG key forwarded to the VAE encoder for stochastic encoding.
             Pass ``None`` for deterministic encoding.
@@ -77,7 +83,7 @@ class Embedded2DModel(nnx.Module):
             cond=cond_latent,
             cond_ids=cond_ids,
             conditioned=conditioned,
-            guidance=guidance,
+            **cond_vec_kwargs(cond_vec, guidance),
         )
 
 
@@ -109,6 +115,7 @@ class Embedded1DModel(nnx.Module):
         cond: Array,
         cond_ids: Array,
         conditioned: bool | Array = True,
+        cond_vec: Array | None = None,
         guidance: Array | None = None,
         encoder_key=None,
     ) -> Array:
@@ -130,8 +137,12 @@ class Embedded1DModel(nnx.Module):
         conditioned : bool or Array, optional
             Whether to apply conditioning (classifier-free guidance mask).
             Defaults to ``True``.
+        cond_vec : Array or None, optional
+            Global conditioning vector, shape ``(batch, vec_in_dim)``, the same
+            for every token. Passed to the SBI model only if given.
         guidance : Array or None, optional
-            Guidance scale for classifier-free guidance. ``None`` disables it.
+            Deprecated alias of `cond_vec`, passed to the SBI model under this
+            name and only if given.
         encoder_key : jax.random.PRNGKey or None, optional
             PRNG key forwarded to the VAE encoder for stochastic encoding.
             Pass ``None`` for deterministic encoding.
@@ -150,5 +161,5 @@ class Embedded1DModel(nnx.Module):
             cond=cond_latent,
             cond_ids=cond_ids,
             conditioned=conditioned,
-            guidance=guidance,
+            **cond_vec_kwargs(cond_vec, guidance),
         )

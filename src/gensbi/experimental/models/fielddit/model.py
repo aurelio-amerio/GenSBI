@@ -13,6 +13,7 @@ from flax import nnx
 from jax.typing import DTypeLike
 
 from gensbi.recipes.utils import init_ids_1d, init_ids_2d
+from gensbi.models.core.cond_vec import resolve_cond_vec
 from gensbi.models.flux1.layers import MLPEmbedder, timestep_embedding, Identity
 
 from gensbi.experimental.models.fielddit.codec import (
@@ -68,7 +69,7 @@ class FieldDiTParams:
     cond_modulates_encoder: bool = False  # ON: encoder gets the full vec (symmetric with decoder); OFF: time-only encoder, shareable across CFG branches
     norm_groups: int = 8
     guidance_embed: bool = False
-    vec_in_dim: Optional[int] = None  # input dim for guidance MLP (required iff guidance_embed=True)
+    vec_in_dim: Optional[int] = None  # width of cond_vec (required iff guidance_embed=True)
     dtype: DTypeLike = jnp.bfloat16
     param_dtype: DTypeLike = jnp.float32
 
@@ -118,8 +119,13 @@ class FieldDiT(nnx.Module):
     Forward: ``(t, obs=field, cond) -> velocity field`` of the same shape. The
     conv encoder is modulated by time only (or by the full ``vec`` when
     ``cond_modulates_encoder=True``); the decoder and the MMDiT core are
-    modulated by ``vec = time (+ cond summary if flagged-C) (+ guidance)``. The
+    modulated by ``vec = time (+ cond summary if flagged-C) (+ cond_vec)``. The
     meeting-grid rope2d obs ids and absolute cond ids are built internally.
+
+    With ``guidance_embed=True`` the call also takes ``cond_vec``, a global
+    conditioning vector of shape ``(batch, vec_in_dim)``: a batch of 1 is
+    broadcast, otherwise it must equal the batch of ``obs``. ``guidance`` is its
+    deprecated alias.
     """
 
     def __init__(self, params: FieldDiTParams):
@@ -173,7 +179,7 @@ class FieldDiT(nnx.Module):
         self.cond_dim = p.cond_dim
         self.use_cond_summary_in_vec = p.use_cond_summary_in_vec
         self.cond_modulates_encoder = p.cond_modulates_encoder
-        self.guidance_embed = p.guidance_embed
+        self.vec_in_dim = p.vec_in_dim if p.guidance_embed else None
         self.dtype = p.dtype
         self.param_dtype = p.param_dtype
         self.token_grid = tuple(p.token_grid)
@@ -192,7 +198,8 @@ class FieldDiT(nnx.Module):
         obs_ids=None,      # accepted & ignored (ids built internally)
         cond_ids=None,     # accepted & ignored
         conditioned=True,  # only True supported (CFG/null-cond is deferred)
-        guidance=None,
+        cond_vec=None,
+        guidance=None,     # deprecated alias of cond_vec
     ):
         if conditioned is not True:
             raise NotImplementedError(
@@ -219,6 +226,13 @@ class FieldDiT(nnx.Module):
             raise ValueError(
                 f"obs has {obs.shape[-1]} channels, expected in_channels={self.in_channels}"
             )
+        cond_vec = resolve_cond_vec(
+            cond_vec,
+            guidance,
+            vec_in_dim=self.vec_in_dim,
+            batch_size=obs.shape[0],
+            model_name="FieldDiT",
+        )
 
         # timestep sinusoid in f32 (bf16 t quantizes t*1000 to ~2.0 ulp);
         # cast only the finished embedding to the model dtype
@@ -235,10 +249,8 @@ class FieldDiT(nnx.Module):
         vec = time_vec
         if self.use_cond_summary_in_vec:
             vec = vec + summary
-        if self.guidance_embed:
-            if guidance is None:
-                raise ValueError("guidance required when guidance_embed=True")
-            vec = vec + self.guidance_in(guidance)
+        if cond_vec is not None:
+            vec = vec + self.guidance_in(cond_vec)
 
         enc_vec = vec if self.cond_modulates_encoder else time_vec
         feat, pos_skips, neg_skips = self.encoder(obs, enc_vec)

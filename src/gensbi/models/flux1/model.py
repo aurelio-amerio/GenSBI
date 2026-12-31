@@ -19,6 +19,7 @@ from gensbi.models.flux1.layers import (
     Identity,
 )
 
+from gensbi.models.core.cond_vec import check_guidance_embed, resolve_cond_vec
 from gensbi.models.embedding import FeatureEmbedder
 from gensbi.sharding import axes
 
@@ -77,7 +78,10 @@ class Flux1Params:
         in_channels : int
             Number of channels per observation/parameter token.
         vec_in_dim : Union[int, None]
-            Dimension of the vector input, if applicable.
+            Width of the global conditioning vector ``cond_vec``, or ``None``
+            for a model without one. The vector is a global condition, the same
+            for every token; it is embedded and added to the time embedding, so
+            it modulates every block.
         context_in_dim : int
             Number of channels per conditioning token.
         mlp_ratio : float
@@ -109,7 +113,8 @@ class Flux1Params:
         id_embedding_strategy : tuple[str, str]
             Kind of ID embedding for obs and cond respectively. Options are "absolute", "pos1d", "pos2d", "rope1d", "rope2d".
         guidance_embed : bool
-            Whether to use guidance embedding.
+            Deprecated, will be removed in a future release. Setting
+            `vec_in_dim` is enough to enable the conditioning vector.
         param_dtype : DTypeLike
             Data type for master-weight storage (parameters). Defaults to jnp.float32.
         dtype : DTypeLike
@@ -184,6 +189,8 @@ class Flux1Params:
 
         else:
             raise ValueError(f"Unknown strategy: {self.id_merge_mode}")
+
+        check_guidance_embed(self.guidance_embed, self.vec_in_dim, "Flux1")
 
         if self.theta is None:
             self.theta = 10 * (self.dim_obs + self.dim_cond)
@@ -297,7 +304,7 @@ class Flux1(nnx.Module):
                 dtype=params.dtype,
                 param_dtype=params.param_dtype,
             )
-            if params.guidance_embed
+            if params.vec_in_dim is not None
             else Identity()
         )
 
@@ -375,9 +382,42 @@ class Flux1(nnx.Module):
         cond: Array,
         cond_ids: Array,
         conditioned: bool | Array = True,  # does nothing
+        cond_vec: Array | None = None,
         guidance: Array | None = None,
     ) -> Array:
+        """
+        Evaluate the model.
 
+        Parameters
+        ----------
+        t : Array
+            Time, shape ``(batch,)`` or ``(batch, 1)``.
+        obs : Array
+            Observations/parameters, shape ``(batch, dim_obs, in_channels)``.
+        obs_ids : Array
+            Token ids of `obs`; a batch of 1 broadcasts.
+        cond : Array
+            Conditioning tokens, shape ``(batch, dim_cond, context_in_dim)``;
+            a batch of 1 broadcasts.
+        cond_ids : Array
+            Token ids of `cond`; a batch of 1 broadcasts.
+        conditioned : bool or Array, optional
+            Unused.
+        cond_vec : Array or None, optional
+            Global conditioning vector, shape ``(batch, vec_in_dim)``; a batch
+            of 1 broadcasts, otherwise it must equal the batch of `obs`. A 1-D
+            array ``(vec_in_dim,)`` is read as a batch of one. The vector is
+            the same for every token and is added to the time embedding.
+            Required if the model was built with `vec_in_dim`, not accepted
+            otherwise.
+        guidance : Array or None, optional
+            Deprecated alias of `cond_vec`.
+
+        Returns
+        -------
+        Array
+            Float32 output of shape ``(batch, dim_obs, in_channels)``.
+        """
         # assumes obs, cond, obs_ids, cond_ids have shape (B, F, C)
         # assumes t has shape (B,) or (B, 1)
 
@@ -412,12 +452,15 @@ class Flux1(nnx.Module):
 
         vec = self.time_in(timestep_embedding(t, 256))
 
-        if self.params.guidance_embed:
-            if guidance is None:
-                raise ValueError(
-                    "Didn't get guidance strength for guidance distilled model."
-                )
-            vec = vec + self.vector_in(guidance)
+        cond_vec = resolve_cond_vec(
+            cond_vec,
+            guidance,
+            vec_in_dim=self.params.vec_in_dim,
+            batch_size=obs.shape[0],
+            model_name="Flux1",
+        )
+        if cond_vec is not None:
+            vec = vec + self.vector_in(cond_vec)
 
         # if not using rope for a dimension, perform id embedding and add it to the input
         # NOTE: the id embedders may be fp32 islands (pos1d/pos2d precomputed

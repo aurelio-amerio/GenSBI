@@ -32,6 +32,15 @@ still bite code written against the first tutorials are collected in
   - For subclasses with their own `train`: `_init_train_state`,
     `_load_train_state`, `_save_train_state` and the module
     `gensbi.recipes.training_checkpoint` (`TrainState` and related names).
+- Global conditioning vector ([#66]): `cond_vec`, of shape
+  `(batch, vec_in_dim)`, in `Flux1`, `Flux1Joint` and `ConditionalWrapper`. It
+  is added to the time embedding, so it is the same for every token. Setting
+  `vec_in_dim` alone, also in a YAML config, builds the layer for it in `Flux1`
+  and `Flux1Joint`. The experimental `FieldDiT`, glue embedders and
+  `FieldConditionalWrapper` take the argument too.
+- `sample_batched` takes one `cond_vec` per condition in `model_extras`
+  ([#66]): with shape `(n_conditions, vec_in_dim)`, condition `i` is sampled
+  with row `i`. Other extras are still passed unchanged to every condition.
 
 ### Breaking
 
@@ -48,6 +57,15 @@ still bite code written against the first tutorials are collected in
     `parse_training_config` (also the VAE one) no longer multiplies `nsteps`
     and `val_every` by `multistep`, so `training_config` holds the values as
     written.
+- `Flux1` and `Flux1Joint` with `vec_in_dim` set and `guidance_embed=False`
+  now build the vector layer and require `cond_vec` ([#66]). This changes the
+  parameter tree, so old weights of such a model do not load.
+- A `cond_vec` / `guidance` given to a model without the layer is now an error
+  ([#66]); `guidance` used to be ignored. So is a vector whose batch is neither
+  1 nor that of `obs`. This holds in the experimental models too.
+- `cond_vec` sits before `guidance` in the signatures ([#66]): the 7th
+  positional argument of `ConditionalWrapper` is now `cond_vec`, and a
+  positional `encoder_key` of the experimental glue embedders moves by one.
 
 ### Changed
 
@@ -86,6 +104,12 @@ still bite code written against the first tutorials are collected in
 - `train()` raises a `ValueError` if `checkpoint_training` is off and the
   `experiment_id` has training checkpoints.
 
+### Deprecated
+
+- The `guidance` argument, now an alias of `cond_vec`, and `guidance_embed` of
+  `Flux1Params` and `Flux1JointParams` ([#66]). Both are removed in the release
+  after next.
+
 ### Fixed
 
 - The learning rate schedule was stretched by `multistep` ([#59]): warm-up
@@ -117,6 +141,7 @@ still bite code written against the first tutorials are collected in
 [#59]: https://github.com/aurelio-amerio/GenSBI/issues/59
 [#60]: https://github.com/aurelio-amerio/GenSBI/issues/60
 [#61]: https://github.com/aurelio-amerio/GenSBI/issues/61
+[#66]: https://github.com/aurelio-amerio/GenSBI/issues/66
 
 ## [0.5.4] - 2026-11-24
 

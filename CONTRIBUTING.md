@@ -65,7 +65,7 @@ These are the rules that are easy to break without noticing, because the thing t
 
 - **Two kinds of checkpoint.** A finished model is weights only (`save_model`, safetensors); a training in progress saves its full state under `<checkpoint_dir>/training/<experiment_id>/` when `checkpoint_training` is on. Every `experiment_id` has its own chain; never read or write another one's, except to load it for `extend_from`.
 
-- **Custom models follow a fixed call signature.** The pipelines call models positionally; see the [Custom Models](https://gensbi.com/advanced/custom_models.html) page before adding an architecture.
+- **Custom models follow a fixed call signature.** The pipelines call models positionally; see the [Custom Models](https://gensbi.com/advanced/custom_models.html) page before adding an architecture. Conditional and joint models may also take `cond_vec=None`, a global conditioning vector `(batch, vec_in_dim)` passed by keyword only when given; a custom model that does not use it needs no such argument.
 
 ## Directory Structure
 

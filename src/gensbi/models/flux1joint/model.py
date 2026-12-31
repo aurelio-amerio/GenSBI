@@ -21,6 +21,7 @@ from gensbi.models.flux1.layers import (
     Identity,
 )
 
+from gensbi.models.core.cond_vec import check_guidance_embed, resolve_cond_vec
 from gensbi.models.embedding import FeatureEmbedder
 from gensbi.sharding import axes
 
@@ -49,7 +50,10 @@ class Flux1JointParams:
         in_channels : int
             Number of channels/features per token.
         vec_in_dim : Union[int, None]
-            Dimension of the vector input, if applicable.
+            Width of the global conditioning vector ``cond_vec``, or ``None``
+            for a model without one. The vector is a global condition, the same
+            for every token; it is embedded and added to the time embedding, so
+            it modulates every block.
         mlp_ratio : float
             Ratio for the MLP layers.
         num_heads : int
@@ -73,7 +77,8 @@ class Flux1JointParams:
         id_embedding_strategy : str
             Kind of ID embedding. Currently only "absolute" is supported for Flux1Joint.
         guidance_embed : bool
-            Whether to use guidance embedding.
+            Deprecated, will be removed in a future release. Setting
+            `vec_in_dim` is enough to enable the conditioning vector.
         param_dtype : DTypeLike
             Data type for master-weight storage (parameters). Defaults to jnp.float32.
         dtype : DTypeLike
@@ -108,6 +113,8 @@ class Flux1JointParams:
         assert (
             self.id_embedding_strategy == "absolute"
         ), f"Unknown id embedding strategy {self.id_embedding_strategy}."
+
+        check_guidance_embed(self.guidance_embed, self.vec_in_dim, "Flux1Joint")
 
         # cond_emb_dim=0 is allowed: unconditional models never use the condition embedding.
         if self.id_merge_mode == "concat":
@@ -195,7 +202,7 @@ class Flux1Joint(nnx.Module):
                 dtype=params.dtype,
                 param_dtype=params.param_dtype,
             )
-            if params.guidance_embed
+            if params.vec_in_dim is not None
             else Identity()
         )
 
@@ -246,9 +253,41 @@ class Flux1Joint(nnx.Module):
         obs: Array,
         node_ids: Array,
         condition_mask: Array,
-        guidance: Array | None = None,
+        cond_vec: Array | None = None,
         edge_mask: Optional[Array] = None,
+        guidance: Array | None = None,
     ) -> Array:
+        """
+        Evaluate the model.
+
+        Parameters
+        ----------
+        t : Array
+            Time, shape ``(batch,)`` or ``(batch, 1)``.
+        obs : Array
+            Joint sequence, shape ``(batch, dim_joint, in_channels)``.
+        node_ids : Array
+            Token ids of `obs`; a batch of 1 broadcasts.
+        condition_mask : Array
+            Boolean mask of the conditioned tokens, shape
+            ``(batch, dim_joint, 1)``; a batch of 1 broadcasts.
+        cond_vec : Array or None, optional
+            Global conditioning vector, shape ``(batch, vec_in_dim)``; a batch
+            of 1 broadcasts, otherwise it must equal the batch of `obs`. A 1-D
+            array ``(vec_in_dim,)`` is read as a batch of one. The vector is
+            the same for every token and is added to the time embedding.
+            Required if the model was built with `vec_in_dim`, not accepted
+            otherwise.
+        edge_mask : Array or None, optional
+            Unused.
+        guidance : Array or None, optional
+            Deprecated alias of `cond_vec`.
+
+        Returns
+        -------
+        Array
+            Float32 output of shape ``(batch, dim_joint, in_channels)``.
+        """
         batch_size, seq_len, _ = obs.shape
         obs = jnp.asarray(obs, dtype=jnp.float32)
         t = jnp.asarray(t, dtype=jnp.float32)
@@ -285,12 +324,15 @@ class Flux1Joint(nnx.Module):
             raise ValueError(f"Unknown combining strategy: {self.params.id_merge_mode}")
 
         vec = self.time_in(timestep_embedding(t, 256))
-        if self.params.guidance_embed:
-            if guidance is None:
-                raise ValueError(
-                    "Didn't get guidance strength for guidance distilled model."
-                )
-            vec = vec + self.vector_in(guidance)
+        cond_vec = resolve_cond_vec(
+            cond_vec,
+            guidance,
+            vec_in_dim=self.params.vec_in_dim,
+            batch_size=obs.shape[0],
+            model_name="Flux1Joint",
+        )
+        if cond_vec is not None:
+            vec = vec + self.vector_in(cond_vec)
 
         for block in self.single_blocks.layers:
             obs = block(obs, vec=vec, pe=None)

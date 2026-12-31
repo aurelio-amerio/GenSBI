@@ -43,8 +43,9 @@ class MockSBIModel:
         cond,
         cond_ids,
         conditioned=True,
-        guidance=None,
+        **kwargs,
     ):
+        # **kwargs records only the conditioning-vector names actually passed
         self.last_kwargs = dict(
             t=t,
             obs=obs,
@@ -52,7 +53,7 @@ class MockSBIModel:
             cond=cond,
             cond_ids=cond_ids,
             conditioned=conditioned,
-            guidance=guidance,
+            **kwargs,
         )
         return jnp.zeros(self.output_shape, dtype=obs.dtype)
 
@@ -106,7 +107,8 @@ def test_embedded_2d_model_call():
     assert sbi.last_kwargs["obs_ids"] is obs_ids
     assert sbi.last_kwargs["cond_ids"] is cond_ids
     assert sbi.last_kwargs["conditioned"] is True
-    assert sbi.last_kwargs["guidance"] is None
+    assert "guidance" not in sbi.last_kwargs
+    assert "cond_vec" not in sbi.last_kwargs
 
 
 @pytest.mark.experimental
@@ -150,6 +152,29 @@ def test_embedded_1d_model_call():
     assert sbi.last_kwargs["obs"] is obs
     assert sbi.last_kwargs["obs_ids"] is obs_ids
     assert sbi.last_kwargs["cond_ids"] is cond_ids
+
+
+@pytest.mark.experimental
+@pytest.mark.parametrize("embedder", [Embedded1DModel, Embedded2DModel])
+@pytest.mark.parametrize("name", ["cond_vec", "guidance"])
+def test_embedder_forwards_cond_vec_under_its_name(embedder, name):
+    vae = MockVAE(latent_shape=(4, 4, 2))
+    sbi = MockSBIModel()
+    model = embedder(vae=vae, sbi_model=sbi)
+    vec = jnp.ones((4, 3))
+
+    model(
+        t=jnp.zeros((4,)),
+        obs=jnp.ones((4, 2, 1)),
+        obs_ids=None,
+        cond=jnp.ones((4, 8, 8, 3)),
+        cond_ids=None,
+        **{name: vec},
+    )
+
+    assert sbi.last_kwargs[name] is vec
+    other = {"cond_vec", "guidance"} - {name}
+    assert not other & sbi.last_kwargs.keys()
 
 
 @pytest.mark.experimental

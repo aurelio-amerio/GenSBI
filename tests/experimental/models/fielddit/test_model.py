@@ -146,26 +146,53 @@ def test_fielddit_bfloat16_forward_runs():
     assert jnp.all(jnp.isfinite(v))
 
 
-def test_fielddit_guidance_embed_path():
-    """The optional guidance plumbing hook: vec += guidance_in(guidance)."""
+def _cond_vec_model_and_inputs():
     model = FieldDiT(_params(rngs=nnx.Rngs(0), guidance_embed=True, vec_in_dim=4))
+    # the output layers are zero-initialised: perturb them so that a change of
+    # the modulation vector can show in the output
+    for leaf in jax.tree_util.tree_leaves(
+        nnx.state(model, nnx.Param), is_leaf=lambda x: isinstance(x, nnx.Param)
+    ):
+        leaf[...] = leaf[...] + 0.01
     obs = jax.random.normal(jax.random.PRNGKey(1), (2, 32, 32, 1))
     cond = jax.random.normal(jax.random.PRNGKey(2), (2, 3, 1))
     t = jnp.ones((2,))
-    guidance = jnp.ones((2, 4))
-    v = model(t, obs, cond, guidance=guidance)
+    return model, (t, obs, cond)
+
+
+def test_fielddit_cond_vec_path():
+    """The optional conditioning vector: vec += guidance_in(cond_vec)."""
+    model, (t, obs, cond) = _cond_vec_model_and_inputs()
+    v = model(t, obs, cond, cond_vec=jnp.ones((2, 4)))
     assert v.shape == obs.shape
+    assert v.dtype == jnp.float32
     assert jnp.all(jnp.isfinite(v))
+    other = model(t, obs, cond, cond_vec=-jnp.ones((2, 4)))
+    assert not jnp.allclose(v, other)
 
 
-def test_fielddit_guidance_embed_requires_guidance():
-    """guidance_embed=True with guidance=None must raise."""
-    model = FieldDiT(_params(rngs=nnx.Rngs(0), guidance_embed=True, vec_in_dim=4))
+def test_fielddit_guidance_alias_warns():
+    model, (t, obs, cond) = _cond_vec_model_and_inputs()
+    vec = jnp.ones((2, 4))
+    with pytest.warns(DeprecationWarning, match="cond_vec") as record:
+        v = model(t, obs, cond, guidance=vec)
+    assert record[0].filename == __file__  # points at the caller
+    assert jnp.array_equal(v, model(t, obs, cond, cond_vec=vec))
+
+
+def test_fielddit_cond_vec_required():
+    """guidance_embed=True without a vector must raise."""
+    model, (t, obs, cond) = _cond_vec_model_and_inputs()
+    with pytest.raises(ValueError, match="cond_vec"):
+        model(t, obs, cond)
+
+
+def test_fielddit_cond_vec_unexpected():
+    model = _small_model()
     obs = jax.random.normal(jax.random.PRNGKey(1), (2, 32, 32, 1))
     cond = jax.random.normal(jax.random.PRNGKey(2), (2, 3, 1))
-    t = jnp.ones((2,))
-    with pytest.raises(ValueError, match="guidance"):
-        model(t, obs, cond, guidance=None)
+    with pytest.raises(ValueError, match="cond_vec"):
+        model(jnp.ones((2,)), obs, cond, cond_vec=jnp.ones((2, 4)))
 
 
 def test_public_exports():

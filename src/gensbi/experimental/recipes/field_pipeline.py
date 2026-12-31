@@ -9,6 +9,7 @@ rank-3 ``event_shape``, no external ids, and rank-aware input expansion.
 import jax.numpy as jnp
 
 from gensbi.core.generative_method import GenerativeMethod
+from gensbi.models.core.cond_vec import cond_vec_kwargs
 from gensbi.recipes.conditional_pipeline import ConditionalPipeline
 from gensbi.recipes.pipeline import AbstractPipeline
 from gensbi.utils.model_wrapping import ModelWrapper, _expand_time
@@ -25,6 +26,8 @@ class FieldConditionalWrapper(ModelWrapper):
     - batch-1 ``cond`` is broadcast to the obs batch (sampling N draws for a
       single ``x_o``; the model itself deliberately does not broadcast).
     - ids are passed through untouched (FieldDiT builds rope ids internally).
+    - ``cond_vec`` (global conditioning vector) and its deprecated alias
+      ``guidance`` are passed to the model only if given.
     """
 
     def __init__(self, model):
@@ -38,6 +41,7 @@ class FieldConditionalWrapper(ModelWrapper):
         obs_ids=None,
         cond_ids=None,
         conditioned=True,
+        cond_vec=None,
         guidance=None,
         **kwargs,
     ):
@@ -56,7 +60,7 @@ class FieldConditionalWrapper(ModelWrapper):
             obs_ids=obs_ids,
             cond_ids=cond_ids,
             conditioned=conditioned,
-            guidance=guidance,
+            **cond_vec_kwargs(cond_vec, guidance),
             **kwargs,
         )
 
