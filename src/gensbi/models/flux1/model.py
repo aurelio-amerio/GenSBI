@@ -480,5 +480,7 @@ class Flux1(nnx.Module):
         # TODO FIXME: right now, we fixed the patch size to 1, as the library does not support generation of images.
         # This is generally the case fo SBI, where we are interested in estimating 1D parameters,
         # but this should be changed if we plan to extend this library to work for emulation too.
+        # Update 30/12/2026: we will likely not implement image generation in flux1, as training 2D latent diffusion from scratch is 
+        # very expensive. Instead, we are experimenting with pixel space diffusion models, as they are easier/faster to train.
         obs = self.final_layer(obs, vec)  # (N, T, patch_size ** 2 * out_channels)
         return obs
