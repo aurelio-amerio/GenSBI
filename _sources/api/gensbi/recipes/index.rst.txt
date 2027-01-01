@@ -3571,7 +3571,9 @@ Package Contents
                      (a dict of extra keyword arguments for the model, e.g.
                      ``{"encoder_key": key}``) is forwarded to the model for every
                      condition; it cannot override ``cond``, ``obs_ids`` or
-                     ``cond_ids``.
+                     ``cond_ids``. A global conditioning vector ``cond_vec`` of shape
+                     ``(B, vec_in_dim)`` is split like ``x_o``: condition ``i`` gets row
+                     ``i``. With shape ``(1, vec_in_dim)`` it is shared by all.
       :type kwargs: dict
 
       :returns: **samples** -- Generated samples of shape (nsamples, batch_size_cond, dim_obs, ch_obs).

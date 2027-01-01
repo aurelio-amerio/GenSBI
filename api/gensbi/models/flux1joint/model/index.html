@@ -487,6 +487,7 @@
 </details></li>
 <li class="toctree-l2 current active has-children"><a class="reference internal" href="../../index.html">gensbi.models</a><details open="open"><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul class="current">
 <li class="toctree-l3 has-children"><a class="reference internal" href="../../core/index.html">gensbi.models.core</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l4"><a class="reference internal" href="../../core/cond_vec/index.html">gensbi.models.core.cond_vec</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../../core/patching/index.html">gensbi.models.core.patching</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../../core/stats/index.html">gensbi.models.core.stats</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../../core/tokenizers/index.html">gensbi.models.core.tokenizers</a></li>
@@ -670,20 +671,31 @@
 </dl>
 <dl class="py method">
 <dt class="sig sig-object py" id="gensbi.models.flux1joint.model.Flux1Joint.__call__">
-<span class="sig-name descname"><span class="pre">__call__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">t</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">obs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">node_ids</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">condition_mask</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">guidance</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">edge_mask</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../../_modules/gensbi/models/flux1joint/model.html#Flux1Joint.__call__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.models.flux1joint.model.Flux1Joint.__call__" title="Link to this definition">#</a></dt>
-<dd><dl class="field-list simple">
+<span class="sig-name descname"><span class="pre">__call__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">t</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">obs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">node_ids</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">condition_mask</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cond_vec</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">edge_mask</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">guidance</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../../_modules/gensbi/models/flux1joint/model.html#Flux1Joint.__call__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.models.flux1joint.model.Flux1Joint.__call__" title="Link to this definition">#</a></dt>
+<dd><p>Evaluate the model.</p>
+<dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>t</strong> (<em>jax.Array</em>)</p></li>
-<li><p><strong>obs</strong> (<em>jax.Array</em>)</p></li>
-<li><p><strong>node_ids</strong> (<em>jax.Array</em>)</p></li>
-<li><p><strong>condition_mask</strong> (<em>jax.Array</em>)</p></li>
-<li><p><strong>guidance</strong> (<em>jax.Array</em><em> | </em><em>None</em>)</p></li>
-<li><p><strong>edge_mask</strong> (<em>Optional</em><em>[</em><em>jax.Array</em><em>]</em>)</p></li>
+<li><p><strong>t</strong> (<em>Array</em>) – Time, shape <code class="docutils literal notranslate"><span class="pre">(batch,)</span></code> or <code class="docutils literal notranslate"><span class="pre">(batch,</span> <span class="pre">1)</span></code>.</p></li>
+<li><p><strong>obs</strong> (<em>Array</em>) – Joint sequence, shape <code class="docutils literal notranslate"><span class="pre">(batch,</span> <span class="pre">dim_joint,</span> <span class="pre">in_channels)</span></code>.</p></li>
+<li><p><strong>node_ids</strong> (<em>Array</em>) – Token ids of <cite>obs</cite>; a batch of 1 broadcasts.</p></li>
+<li><p><strong>condition_mask</strong> (<em>Array</em>) – Boolean mask of the conditioned tokens, shape
+<code class="docutils literal notranslate"><span class="pre">(batch,</span> <span class="pre">dim_joint,</span> <span class="pre">1)</span></code>; a batch of 1 broadcasts.</p></li>
+<li><p><strong>cond_vec</strong> (<em>Array</em><em> or </em><em>None</em><em>, </em><em>optional</em>) – Global conditioning vector, shape <code class="docutils literal notranslate"><span class="pre">(batch,</span> <span class="pre">vec_in_dim)</span></code>; a batch
+of 1 broadcasts, otherwise it must equal the batch of <cite>obs</cite>. A 1-D
+array <code class="docutils literal notranslate"><span class="pre">(vec_in_dim,)</span></code> is read as a batch of one. The vector is
+the same for every token and is added to the time embedding.
+Required if the model was built with <cite>vec_in_dim</cite>, not accepted
+otherwise.</p></li>
+<li><p><strong>edge_mask</strong> (<em>Array</em><em> or </em><em>None</em><em>, </em><em>optional</em>) – Unused.</p></li>
+<li><p><strong>guidance</strong> (<em>Array</em><em> or </em><em>None</em><em>, </em><em>optional</em>) – Deprecated alias of <cite>cond_vec</cite>.</p></li>
 </ul>
 </dd>
-<dt class="field-even">Return type<span class="colon">:</span></dt>
-<dd class="field-even"><p>jax.Array</p>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>Float32 output of shape <code class="docutils literal notranslate"><span class="pre">(batch,</span> <span class="pre">dim_joint,</span> <span class="pre">in_channels)</span></code>.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Array</p>
 </dd>
 </dl>
 </dd></dl>
@@ -762,7 +774,10 @@ but for some datasets a token may carry multiple features.</p>
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>in_channels</strong> (<em>int</em>) – Number of channels/features per token.</p></li>
-<li><p><strong>vec_in_dim</strong> (<em>Union</em><em>[</em><em>int</em><em>, </em><em>None</em><em>]</em>) – Dimension of the vector input, if applicable.</p></li>
+<li><p><strong>vec_in_dim</strong> (<em>Union</em><em>[</em><em>int</em><em>, </em><em>None</em><em>]</em>) – Width of the global conditioning vector <code class="docutils literal notranslate"><span class="pre">cond_vec</span></code>, or <code class="docutils literal notranslate"><span class="pre">None</span></code>
+for a model without one. The vector is a global condition, the same
+for every token; it is embedded and added to the time embedding, so
+it modulates every block.</p></li>
 <li><p><strong>mlp_ratio</strong> (<em>float</em>) – Ratio for the MLP layers.</p></li>
 <li><p><strong>num_heads</strong> (<em>int</em>) – Number of attention heads.</p></li>
 <li><p><strong>depth_single_blocks</strong> (<em>int</em>) – Number of single stream blocks.</p></li>
@@ -774,7 +789,8 @@ but for some datasets a token may carry multiple features.</p>
 <li><p><strong>dim_joint</strong> (<em>int</em>) – Number of tokens in the joint sequence.</p></li>
 <li><p><strong>id_merge_mode</strong> (<em>str</em>) – Strategy for combining embeddings (“sum” or “concat”).</p></li>
 <li><p><strong>id_embedding_strategy</strong> (<em>str</em>) – Kind of ID embedding. Currently only “absolute” is supported for Flux1Joint.</p></li>
-<li><p><strong>guidance_embed</strong> (<em>bool</em>) – Whether to use guidance embedding.</p></li>
+<li><p><strong>guidance_embed</strong> (<em>bool</em>) – Deprecated, will be removed in a future release. Setting
+<cite>vec_in_dim</cite> is enough to enable the conditioning vector.</p></li>
 <li><p><strong>param_dtype</strong> (<em>DTypeLike</em>) – Data type for master-weight storage (parameters). Defaults to jnp.float32.</p></li>
 <li><p><strong>dtype</strong> (<em>DTypeLike</em>) – Compute/matmul dtype used by the compute layers. Defaults to jnp.bfloat16.</p></li>
 </ul>

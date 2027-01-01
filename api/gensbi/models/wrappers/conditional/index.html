@@ -487,6 +487,7 @@
 </details></li>
 <li class="toctree-l2 current active has-children"><a class="reference internal" href="../../index.html">gensbi.models</a><details open="open"><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul class="current">
 <li class="toctree-l3 has-children"><a class="reference internal" href="../../core/index.html">gensbi.models.core</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l4"><a class="reference internal" href="../../core/cond_vec/index.html">gensbi.models.core.cond_vec</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../../core/patching/index.html">gensbi.models.core.patching</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../../core/stats/index.html">gensbi.models.core.stats</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../../core/tokenizers/index.html">gensbi.models.core.tokenizers</a></li>
@@ -670,7 +671,7 @@ handling proper input expansion and calling conventions for conditional inferenc
 </dl>
 <dl class="py method">
 <dt class="sig sig-object py" id="gensbi.models.wrappers.conditional.ConditionalWrapper.__call__">
-<span class="sig-name descname"><span class="pre">__call__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">t</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">obs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">obs_ids</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cond</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cond_ids</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">conditioned</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">guidance</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../../_modules/gensbi/models/wrappers/conditional.html#ConditionalWrapper.__call__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.models.wrappers.conditional.ConditionalWrapper.__call__" title="Link to this definition">#</a></dt>
+<span class="sig-name descname"><span class="pre">__call__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">t</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">obs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">obs_ids</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cond</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cond_ids</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">conditioned</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cond_vec</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">guidance</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../../_modules/gensbi/models/wrappers/conditional.html#ConditionalWrapper.__call__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.models.wrappers.conditional.ConditionalWrapper.__call__" title="Link to this definition">#</a></dt>
 <dd><p>Call the wrapped model with expanded inputs.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -681,7 +682,13 @@ handling proper input expansion and calling conventions for conditional inferenc
 <li><p><strong>cond</strong> (<em>Array</em>) – Conditioning values.</p></li>
 <li><p><strong>cond_ids</strong> (<em>Array</em>) – Conditioning identifiers.</p></li>
 <li><p><strong>conditioned</strong> (<em>bool</em><em> | </em><em>Array</em><em>, </em><em>optional</em>) – Whether to use conditioning. Defaults to True.</p></li>
-<li><p><strong>guidance</strong> (<em>Array</em><em> | </em><em>None</em><em>, </em><em>optional</em>) – Optional guidance input.</p></li>
+<li><p><strong>cond_vec</strong> (<em>Array</em><em> | </em><em>None</em><em>, </em><em>optional</em>) – Global conditioning vector, shape <code class="docutils literal notranslate"><span class="pre">(batch,</span> <span class="pre">vec_in_dim)</span></code>: a
+second, small conditioning input, the same for every token,
+which the model adds to its time embedding. Passed to the model
+only if given.</p></li>
+<li><p><strong>guidance</strong> (<em>Array</em><em> | </em><em>None</em><em>, </em><em>optional</em>) – Deprecated alias of <cite>cond_vec</cite>, passed to the model under this
+name and only if given.</p></li>
+<li><p><strong>**kwargs</strong> – Additional keyword arguments passed to the model.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>

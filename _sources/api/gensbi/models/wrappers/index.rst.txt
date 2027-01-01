@@ -81,7 +81,7 @@ Package Contents
    ..
        !! processed by numpydoc !!
 
-   .. py:method:: __call__(t, obs, obs_ids, cond, cond_ids, conditioned = True, guidance = None, **kwargs)
+   .. py:method:: __call__(t, obs, obs_ids, cond, cond_ids, conditioned = True, cond_vec = None, guidance = None, **kwargs)
 
       
       Call the wrapped model with expanded inputs.
@@ -98,8 +98,15 @@ Package Contents
       :type cond_ids: Array
       :param conditioned: Whether to use conditioning. Defaults to True.
       :type conditioned: bool | Array, optional
-      :param guidance: Optional guidance input.
+      :param cond_vec: Global conditioning vector, shape ``(batch, vec_in_dim)``: a
+                       second, small conditioning input, the same for every token,
+                       which the model adds to its time embedding. Passed to the model
+                       only if given.
+      :type cond_vec: Array | None, optional
+      :param guidance: Deprecated alias of `cond_vec`, passed to the model under this
+                       name and only if given.
       :type guidance: Array | None, optional
+      :param \*\*kwargs: Additional keyword arguments passed to the model.
 
       :returns: Model output.
       :rtype: Array

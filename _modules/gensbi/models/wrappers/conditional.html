@@ -768,7 +768,9 @@ window.runMermaid = runMermaid;</script>
 <span class="kn">from</span><span class="w"> </span><span class="nn">jax</span><span class="w"> </span><span class="kn">import</span> <span class="n">Array</span>
 
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">gensbi.models.core.cond_vec</span><span class="w"> </span><span class="kn">import</span> <span class="n">cond_vec_kwargs</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">gensbi.utils.model_wrapping</span><span class="w"> </span><span class="kn">import</span> <span class="n">ModelWrapper</span><span class="p">,</span> <span class="n">_expand_dims</span><span class="p">,</span> <span class="n">_expand_time</span>
+
 
 <div class="viewcode-block" id="ConditionalWrapper">
 <a class="viewcode-back" href="../../../../api/gensbi/models/wrappers/index.html#gensbi.models.ConditionalWrapper">[docs]</a>
@@ -800,6 +802,7 @@ window.runMermaid = runMermaid;</script>
         <span class="n">cond</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
         <span class="n">cond_ids</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
         <span class="n">conditioned</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">Array</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="n">cond_vec</span><span class="p">:</span> <span class="n">Array</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">guidance</span><span class="p">:</span> <span class="n">Array</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Array</span><span class="p">:</span>
@@ -820,8 +823,16 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">                Conditioning identifiers.</span>
 <span class="sd">            conditioned : bool | Array, optional</span>
 <span class="sd">                Whether to use conditioning. Defaults to True.</span>
+<span class="sd">            cond_vec : Array | None, optional</span>
+<span class="sd">                Global conditioning vector, shape ``(batch, vec_in_dim)``: a</span>
+<span class="sd">                second, small conditioning input, the same for every token,</span>
+<span class="sd">                which the model adds to its time embedding. Passed to the model</span>
+<span class="sd">                only if given.</span>
 <span class="sd">            guidance : Array | None, optional</span>
-<span class="sd">                Optional guidance input.</span>
+<span class="sd">                Deprecated alias of `cond_vec`, passed to the model under this</span>
+<span class="sd">                name and only if given.</span>
+<span class="sd">            **kwargs</span>
+<span class="sd">                Additional keyword arguments passed to the model.</span>
 
 <span class="sd">        Returns</span>
 <span class="sd">        -------</span>
@@ -841,7 +852,7 @@ window.runMermaid = runMermaid;</script>
             <span class="n">obs_ids</span><span class="o">=</span><span class="n">obs_ids</span><span class="p">,</span>
             <span class="n">cond_ids</span><span class="o">=</span><span class="n">cond_ids</span><span class="p">,</span>
             <span class="n">conditioned</span><span class="o">=</span><span class="n">conditioned</span><span class="p">,</span>
-            <span class="n">guidance</span><span class="o">=</span><span class="n">guidance</span><span class="p">,</span>
+            <span class="o">**</span><span class="n">cond_vec_kwargs</span><span class="p">(</span><span class="n">cond_vec</span><span class="p">,</span> <span class="n">guidance</span><span class="p">),</span>
             <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
         <span class="p">)</span></div>
 </div>

@@ -487,6 +487,7 @@
 </details></li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../../../models/index.html">gensbi.models</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l3 has-children"><a class="reference internal" href="../../../models/core/index.html">gensbi.models.core</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l4"><a class="reference internal" href="../../../models/core/cond_vec/index.html">gensbi.models.core.cond_vec</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../../../models/core/patching/index.html">gensbi.models.core.patching</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../../../models/core/stats/index.html">gensbi.models.core.stats</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../../../models/core/tokenizers/index.html">gensbi.models.core.tokenizers</a></li>
@@ -682,8 +683,12 @@
 <p>Forward: <code class="docutils literal notranslate"><span class="pre">(t,</span> <span class="pre">obs=field,</span> <span class="pre">cond)</span> <span class="pre">-&gt;</span> <span class="pre">velocity</span> <span class="pre">field</span></code> of the same shape. The
 conv encoder is modulated by time only (or by the full <code class="docutils literal notranslate"><span class="pre">vec</span></code> when
 <code class="docutils literal notranslate"><span class="pre">cond_modulates_encoder=True</span></code>); the decoder and the MMDiT core are
-modulated by <code class="docutils literal notranslate"><span class="pre">vec</span> <span class="pre">=</span> <span class="pre">time</span> <span class="pre">(+</span> <span class="pre">cond</span> <span class="pre">summary</span> <span class="pre">if</span> <span class="pre">flagged-C)</span> <span class="pre">(+</span> <span class="pre">guidance)</span></code>. The
+modulated by <code class="docutils literal notranslate"><span class="pre">vec</span> <span class="pre">=</span> <span class="pre">time</span> <span class="pre">(+</span> <span class="pre">cond</span> <span class="pre">summary</span> <span class="pre">if</span> <span class="pre">flagged-C)</span> <span class="pre">(+</span> <span class="pre">cond_vec)</span></code>. The
 meeting-grid rope2d obs ids and absolute cond ids are built internally.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">guidance_embed=True</span></code> the call also takes <code class="docutils literal notranslate"><span class="pre">cond_vec</span></code>, a global
+conditioning vector of shape <code class="docutils literal notranslate"><span class="pre">(batch,</span> <span class="pre">vec_in_dim)</span></code>: a batch of 1 is
+broadcast, otherwise it must equal the batch of <code class="docutils literal notranslate"><span class="pre">obs</span></code>. <code class="docutils literal notranslate"><span class="pre">guidance</span></code> is its
+deprecated alias.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>params</strong> (<a class="reference internal" href="#gensbi.experimental.models.fielddit.FieldDiTParams" title="gensbi.experimental.models.fielddit.FieldDiTParams"><em>FieldDiTParams</em></a>)</p>
@@ -691,7 +696,7 @@ meeting-grid rope2d obs ids and absolute cond ids are built internally.</p>
 </dl>
 <dl class="py method">
 <dt class="sig sig-object py" id="gensbi.experimental.models.fielddit.FieldDiT.__call__">
-<span class="sig-name descname"><span class="pre">__call__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">t</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">obs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cond</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">obs_ids</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cond_ids</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">conditioned</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">guidance</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../../_modules/gensbi/experimental/models/fielddit/model.html#FieldDiT.__call__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.experimental.models.fielddit.FieldDiT.__call__" title="Link to this definition">#</a></dt>
+<span class="sig-name descname"><span class="pre">__call__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">t</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">obs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cond</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">obs_ids</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cond_ids</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">conditioned</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cond_vec</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">guidance</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../../_modules/gensbi/experimental/models/fielddit/model.html#FieldDiT.__call__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#gensbi.experimental.models.fielddit.FieldDiT.__call__" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
 
 <dl class="py attribute">
@@ -740,11 +745,6 @@ meeting-grid rope2d obs ids and absolute cond ids are built internally.</p>
 <dd></dd></dl>
 
 <dl class="py attribute">
-<dt class="sig sig-object py" id="gensbi.experimental.models.fielddit.FieldDiT.guidance_embed">
-<span class="sig-name descname"><span class="pre">guidance_embed</span></span><a class="headerlink" href="#gensbi.experimental.models.fielddit.FieldDiT.guidance_embed" title="Link to this definition">#</a></dt>
-<dd></dd></dl>
-
-<dl class="py attribute">
 <dt class="sig sig-object py" id="gensbi.experimental.models.fielddit.FieldDiT.in_channels">
 <span class="sig-name descname"><span class="pre">in_channels</span></span><a class="headerlink" href="#gensbi.experimental.models.fielddit.FieldDiT.in_channels" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
@@ -782,6 +782,11 @@ meeting-grid rope2d obs ids and absolute cond ids are built internally.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="gensbi.experimental.models.fielddit.FieldDiT.use_cond_summary_in_vec">
 <span class="sig-name descname"><span class="pre">use_cond_summary_in_vec</span></span><a class="headerlink" href="#gensbi.experimental.models.fielddit.FieldDiT.use_cond_summary_in_vec" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="gensbi.experimental.models.fielddit.FieldDiT.vec_in_dim">
+<span class="sig-name descname"><span class="pre">vec_in_dim</span></span><a class="headerlink" href="#gensbi.experimental.models.fielddit.FieldDiT.vec_in_dim" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
 
 </dd></dl>
@@ -1004,7 +1009,6 @@ weights, because the stream advances; build a fresh <code class="docutils litera
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.experimental.models.fielddit.FieldDiT.dtype"><code class="docutils literal notranslate"><span class="pre">FieldDiT.dtype</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.experimental.models.fielddit.FieldDiT.encoder"><code class="docutils literal notranslate"><span class="pre">FieldDiT.encoder</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.experimental.models.fielddit.FieldDiT.field_shape"><code class="docutils literal notranslate"><span class="pre">FieldDiT.field_shape</span></code></a></li>
-<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.experimental.models.fielddit.FieldDiT.guidance_embed"><code class="docutils literal notranslate"><span class="pre">FieldDiT.guidance_embed</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.experimental.models.fielddit.FieldDiT.in_channels"><code class="docutils literal notranslate"><span class="pre">FieldDiT.in_channels</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.experimental.models.fielddit.FieldDiT.obs_ids"><code class="docutils literal notranslate"><span class="pre">FieldDiT.obs_ids</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.experimental.models.fielddit.FieldDiT.param_dtype"><code class="docutils literal notranslate"><span class="pre">FieldDiT.param_dtype</span></code></a></li>
@@ -1013,6 +1017,7 @@ weights, because the stream advances; build a fresh <code class="docutils litera
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.experimental.models.fielddit.FieldDiT.tokenizer"><code class="docutils literal notranslate"><span class="pre">FieldDiT.tokenizer</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.experimental.models.fielddit.FieldDiT.untokenizer"><code class="docutils literal notranslate"><span class="pre">FieldDiT.untokenizer</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.experimental.models.fielddit.FieldDiT.use_cond_summary_in_vec"><code class="docutils literal notranslate"><span class="pre">FieldDiT.use_cond_summary_in_vec</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.experimental.models.fielddit.FieldDiT.vec_in_dim"><code class="docutils literal notranslate"><span class="pre">FieldDiT.vec_in_dim</span></code></a></li>
 </ul>
 </li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#gensbi.experimental.models.fielddit.FieldDiTParams"><code class="docutils literal notranslate"><span class="pre">FieldDiTParams</span></code></a><ul class="nav section-nav flex-column">

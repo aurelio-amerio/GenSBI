@@ -98,7 +98,7 @@ Package Contents
    ..
        !! processed by numpydoc !!
 
-   .. py:method:: __call__(t, obs, obs_ids, cond, cond_ids, conditioned = True, guidance = None, **kwargs)
+   .. py:method:: __call__(t, obs, obs_ids, cond, cond_ids, conditioned = True, cond_vec = None, guidance = None, **kwargs)
 
       
       Call the wrapped model with expanded inputs.
@@ -115,8 +115,15 @@ Package Contents
       :type cond_ids: Array
       :param conditioned: Whether to use conditioning. Defaults to True.
       :type conditioned: bool | Array, optional
-      :param guidance: Optional guidance input.
+      :param cond_vec: Global conditioning vector, shape ``(batch, vec_in_dim)``: a
+                       second, small conditioning input, the same for every token,
+                       which the model adds to its time embedding. Passed to the model
+                       only if given.
+      :type cond_vec: Array | None, optional
+      :param guidance: Deprecated alias of `cond_vec`, passed to the model under this
+                       name and only if given.
       :type guidance: Array | None, optional
+      :param \*\*kwargs: Additional keyword arguments passed to the model.
 
       :returns: Model output.
       :rtype: Array
@@ -165,7 +172,53 @@ Package Contents
    ..
        !! processed by numpydoc !!
 
-   .. py:method:: __call__(t, obs, obs_ids, cond, cond_ids, conditioned = True, guidance = None)
+   .. py:method:: __call__(t, obs, obs_ids, cond, cond_ids, conditioned = True, cond_vec = None, guidance = None)
+
+      
+      Evaluate the model.
+
+      :param t: Time, shape ``(batch,)`` or ``(batch, 1)``.
+      :type t: Array
+      :param obs: Observations/parameters, shape ``(batch, dim_obs, in_channels)``.
+      :type obs: Array
+      :param obs_ids: Token ids of `obs`; a batch of 1 broadcasts.
+      :type obs_ids: Array
+      :param cond: Conditioning tokens, shape ``(batch, dim_cond, context_in_dim)``;
+                   a batch of 1 broadcasts.
+      :type cond: Array
+      :param cond_ids: Token ids of `cond`; a batch of 1 broadcasts.
+      :type cond_ids: Array
+      :param conditioned: Unused.
+      :type conditioned: bool or Array, optional
+      :param cond_vec: Global conditioning vector, shape ``(batch, vec_in_dim)``; a batch
+                       of 1 broadcasts, otherwise it must equal the batch of `obs`. A 1-D
+                       array ``(vec_in_dim,)`` is read as a batch of one. The vector is
+                       the same for every token and is added to the time embedding.
+                       Required if the model was built with `vec_in_dim`, not accepted
+                       otherwise.
+      :type cond_vec: Array or None, optional
+      :param guidance: Deprecated alias of `cond_vec`.
+      :type guidance: Array or None, optional
+
+      :returns: Float32 output of shape ``(batch, dim_obs, in_channels)``.
+      :rtype: Array
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
 
 
    .. py:attribute:: cond_in
@@ -238,7 +291,51 @@ Package Contents
    ..
        !! processed by numpydoc !!
 
-   .. py:method:: __call__(t, obs, node_ids, condition_mask, guidance = None, edge_mask = None)
+   .. py:method:: __call__(t, obs, node_ids, condition_mask, cond_vec = None, edge_mask = None, guidance = None)
+
+      
+      Evaluate the model.
+
+      :param t: Time, shape ``(batch,)`` or ``(batch, 1)``.
+      :type t: Array
+      :param obs: Joint sequence, shape ``(batch, dim_joint, in_channels)``.
+      :type obs: Array
+      :param node_ids: Token ids of `obs`; a batch of 1 broadcasts.
+      :type node_ids: Array
+      :param condition_mask: Boolean mask of the conditioned tokens, shape
+                             ``(batch, dim_joint, 1)``; a batch of 1 broadcasts.
+      :type condition_mask: Array
+      :param cond_vec: Global conditioning vector, shape ``(batch, vec_in_dim)``; a batch
+                       of 1 broadcasts, otherwise it must equal the batch of `obs`. A 1-D
+                       array ``(vec_in_dim,)`` is read as a batch of one. The vector is
+                       the same for every token and is added to the time embedding.
+                       Required if the model was built with `vec_in_dim`, not accepted
+                       otherwise.
+      :type cond_vec: Array or None, optional
+      :param edge_mask: Unused.
+      :type edge_mask: Array or None, optional
+      :param guidance: Deprecated alias of `cond_vec`.
+      :type guidance: Array or None, optional
+
+      :returns: Float32 output of shape ``(batch, dim_joint, in_channels)``.
+      :rtype: Array
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
 
 
    .. py:attribute:: final_layer
@@ -292,7 +389,10 @@ Package Contents
 
    :param in_channels: Number of channels/features per token.
    :type in_channels: int
-   :param vec_in_dim: Dimension of the vector input, if applicable.
+   :param vec_in_dim: Width of the global conditioning vector ``cond_vec``, or ``None``
+                      for a model without one. The vector is a global condition, the same
+                      for every token; it is embedded and added to the time embedding, so
+                      it modulates every block.
    :type vec_in_dim: Union[int, None]
    :param mlp_ratio: Ratio for the MLP layers.
    :type mlp_ratio: float
@@ -316,7 +416,8 @@ Package Contents
    :type id_merge_mode: str
    :param id_embedding_strategy: Kind of ID embedding. Currently only "absolute" is supported for Flux1Joint.
    :type id_embedding_strategy: str
-   :param guidance_embed: Whether to use guidance embedding.
+   :param guidance_embed: Deprecated, will be removed in a future release. Setting
+                          `vec_in_dim` is enough to enable the conditioning vector.
    :type guidance_embed: bool
    :param param_dtype: Data type for master-weight storage (parameters). Defaults to jnp.float32.
    :type param_dtype: DTypeLike
@@ -465,7 +566,10 @@ Package Contents
 
    :param in_channels: Number of channels per observation/parameter token.
    :type in_channels: int
-   :param vec_in_dim: Dimension of the vector input, if applicable.
+   :param vec_in_dim: Width of the global conditioning vector ``cond_vec``, or ``None``
+                      for a model without one. The vector is a global condition, the same
+                      for every token; it is embedded and added to the time embedding, so
+                      it modulates every block.
    :type vec_in_dim: Union[int, None]
    :param context_in_dim: Number of channels per conditioning token.
    :type context_in_dim: int
@@ -497,7 +601,8 @@ Package Contents
    :type theta: Optional[int]
    :param id_embedding_strategy: Kind of ID embedding for obs and cond respectively. Options are "absolute", "pos1d", "pos2d", "rope1d", "rope2d".
    :type id_embedding_strategy: tuple[str, str]
-   :param guidance_embed: Whether to use guidance embedding.
+   :param guidance_embed: Deprecated, will be removed in a future release. Setting
+                          `vec_in_dim` is enough to enable the conditioning vector.
    :type guidance_embed: bool
    :param param_dtype: Data type for master-weight storage (parameters). Defaults to jnp.float32.
    :type param_dtype: DTypeLike

@@ -1013,6 +1013,52 @@ window.runMermaid = runMermaid;</script>
 
 
 
+<div class="viewcode-block" id="_condition_extras">
+<a class="viewcode-back" href="../../../api/gensbi/recipes/pipeline/index.html#gensbi.recipes.pipeline._condition_extras">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">_condition_extras</span><span class="p">(</span><span class="n">model_extras</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">i</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">n_conditions</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Model extras for condition ``i`` of a batch of conditions.</span>
+
+<span class="sd">    The global conditioning vector (``cond_vec``, or its deprecated alias</span>
+<span class="sd">    ``guidance``) may have one row per condition, of which row ``i`` is taken.</span>
+<span class="sd">    Every other extra is the same for all conditions: its axes have no known</span>
+<span class="sd">    meaning here (a raw PRNG key, for example, has shape ``(2,)``).</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    model_extras : dict</span>
+<span class="sd">        The caller's model extras.</span>
+<span class="sd">    i : int</span>
+<span class="sd">        Index of the condition.</span>
+<span class="sd">    n_conditions : int</span>
+<span class="sd">        Number of conditions.</span>
+
+<span class="sd">    Returns</span>
+<span class="sd">    -------</span>
+<span class="sd">    dict</span>
+<span class="sd">        A new dict with the extras of condition ``i``.</span>
+
+<span class="sd">    Raises</span>
+<span class="sd">    ------</span>
+<span class="sd">    ValueError</span>
+<span class="sd">        If the vector has neither one row nor one row per condition.</span>
+<span class="sd">    """</span>
+    <span class="n">extras</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">model_extras</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"cond_vec"</span><span class="p">,</span> <span class="s2">"guidance"</span><span class="p">):</span>
+        <span class="n">vector</span> <span class="o">=</span> <span class="n">extras</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">vector</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ndim</span><span class="p">(</span><span class="n">vector</span><span class="p">)</span> <span class="o">!=</span> <span class="mi">2</span><span class="p">:</span>
+            <span class="k">continue</span>  <span class="c1"># a single vector; the model checks its shape</span>
+        <span class="n">n_rows</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">shape</span><span class="p">(</span><span class="n">vector</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">n_rows</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">n_conditions</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"`</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">` in model_extras has </span><span class="si">{</span><span class="n">n_rows</span><span class="si">}</span><span class="s2"> rows for </span><span class="si">{</span><span class="n">n_conditions</span><span class="si">}</span><span class="s2"> "</span>
+                <span class="s2">"conditions; pass one row per condition, or a single row to share."</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="n">n_rows</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="n">extras</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">vector</span><span class="p">)[</span><span class="n">i</span> <span class="p">:</span> <span class="n">i</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]</span>
+    <span class="k">return</span> <span class="n">extras</span></div>
+
+
+
 <div class="viewcode-block" id="_sample_concat_axis">
 <a class="viewcode-back" href="../../../api/gensbi/recipes/pipeline/index.html#gensbi.recipes.pipeline._sample_concat_axis">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">_sample_concat_axis</span><span class="p">(</span><span class="n">sampler_kwargs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
@@ -3742,7 +3788,9 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">            (a dict of extra keyword arguments for the model, e.g.</span>
 <span class="sd">            ``{"encoder_key": key}``) is forwarded to the model for every</span>
 <span class="sd">            condition; it cannot override ``cond``, ``obs_ids`` or</span>
-<span class="sd">            ``cond_ids``.</span>
+<span class="sd">            ``cond_ids``. A global conditioning vector ``cond_vec`` of shape</span>
+<span class="sd">            ``(B, vec_in_dim)`` is split like ``x_o``: condition ``i`` gets row</span>
+<span class="sd">            ``i``. With shape ``(1, vec_in_dim)`` it is shared by all.</span>
 
 <span class="sd">        Returns</span>
 <span class="sd">        -------</span>
@@ -3756,14 +3804,16 @@ window.runMermaid = runMermaid;</script>
         <span class="c1"># and merged into the per-condition extras below.</span>
         <span class="n">user_extras</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"model_extras"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
 
+        <span class="n">B</span> <span class="o">=</span> <span class="n">x_o</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+
         <span class="c1"># Build the sampler once using the first condition for shape.</span>
         <span class="c1"># The sampler's JIT compilation traces model_extras by shape/dtype,</span>
         <span class="c1"># so calling it with different cond values (same shape) reuses the</span>
         <span class="c1"># compiled function — no recompilation per condition.</span>
-        <span class="n">sampler</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_sampler</span><span class="p">(</span><span class="n">x_o</span><span class="p">[</span><span class="mi">0</span><span class="p">:</span><span class="mi">1</span><span class="p">],</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="n">model_extras</span><span class="o">=</span><span class="n">user_extras</span><span class="p">,</span>
-                                   <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="n">sampler</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_sampler</span><span class="p">(</span>
+            <span class="n">x_o</span><span class="p">[</span><span class="mi">0</span><span class="p">:</span><span class="mi">1</span><span class="p">],</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="n">model_extras</span><span class="o">=</span><span class="n">_condition_extras</span><span class="p">(</span><span class="n">user_extras</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">B</span><span class="p">),</span>
+            <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 
-        <span class="n">B</span> <span class="o">=</span> <span class="n">x_o</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
         <span class="n">keys_per_cond</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">B</span><span class="p">)</span>
 
         <span class="k">if</span> <span class="n">chunk_size</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">chunk_size</span> <span class="o">&gt;=</span> <span class="n">nsamples</span><span class="p">:</span>
@@ -3784,7 +3834,7 @@ window.runMermaid = runMermaid;</script>
                 <span class="s2">"cond"</span><span class="p">:</span> <span class="n">cond_i</span><span class="p">,</span>
                 <span class="s2">"obs_ids"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">obs_ids</span><span class="p">,</span>
                 <span class="s2">"cond_ids"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">cond_ids</span><span class="p">,</span>
-                <span class="o">**</span><span class="n">user_extras</span><span class="p">,</span>
+                <span class="o">**</span><span class="n">_condition_extras</span><span class="p">(</span><span class="n">user_extras</span><span class="p">,</span> <span class="n">i</span><span class="p">,</span> <span class="n">B</span><span class="p">),</span>
             <span class="p">}</span>
             <span class="n">samples_i</span> <span class="o">=</span> <span class="n">_chunked_draw</span><span class="p">(</span>
                 <span class="n">sampler</span><span class="p">,</span>

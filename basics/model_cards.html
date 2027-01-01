@@ -489,6 +489,7 @@
 </details></li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../api/gensbi/models/index.html">gensbi.models</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l3 has-children"><a class="reference internal" href="../api/gensbi/models/core/index.html">gensbi.models.core</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l4"><a class="reference internal" href="../api/gensbi/models/core/cond_vec/index.html">gensbi.models.core.cond_vec</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../api/gensbi/models/core/patching/index.html">gensbi.models.core.patching</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../api/gensbi/models/core/stats/index.html">gensbi.models.core.stats</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../api/gensbi/models/core/tokenizers/index.html">gensbi.models.core.tokenizers</a></li>
@@ -784,7 +785,6 @@ While the codebase supports the generic <code class="docutils literal notranslat
     <span class="n">id_merge_mode</span><span class="o">=</span><span class="s2">"sum"</span><span class="p">,</span>  <span class="c1"># "sum" or "concat"</span>
     <span class="n">val_emb_dim</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>  <span class="c1"># Required if id_merge_mode="concat"</span>
     <span class="n">id_emb_dim</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>   <span class="c1"># Required if id_merge_mode="concat"</span>
-    <span class="n">guidance_embed</span><span class="o">=...</span><span class="p">,</span>
     <span class="n">param_dtype</span><span class="o">=...</span><span class="p">,</span>
 <span class="p">)</span>
 </pre></div>
@@ -792,7 +792,7 @@ While the codebase supports the generic <code class="docutils literal notranslat
 <p><strong>Parameter Explanations:</strong></p>
 <ul class="simple">
 <li><p><strong>in_channels</strong>: Number of input channels in the data (e.g., <code class="docutils literal notranslate"><span class="pre">1</span></code> for scalar/vector fields, <code class="docutils literal notranslate"><span class="pre">3</span></code> for images). This is distinct from the number of features or tokens.</p></li>
-<li><p><strong>vec_in_dim</strong>: Dimension of the vector input (e.g., time embeddings). <strong>Must be set to <code class="docutils literal notranslate"><span class="pre">None</span></code></strong> as it is currently unused.</p></li>
+<li><p><strong>vec_in_dim</strong>: Width of the global conditioning vector <code class="docutils literal notranslate"><span class="pre">cond_vec</span></code>, or <code class="docutils literal notranslate"><span class="pre">None</span></code> (default in the YAML and pipeline configs) for a model without one. See “Global Conditioning Vector” below.</p></li>
 <li><p><strong>context_in_dim</strong>: Dimension of the context (conditioning) input (similar to in_channels)</p></li>
 <li><p><strong>mlp_ratio</strong>: The expansion ratio for the MLP layers within transformer blocks (typically <code class="docutils literal notranslate"><span class="pre">4.0</span></code>).</p></li>
 <li><p><strong>num_heads</strong>: Number of attention heads.</p></li>
@@ -813,9 +813,18 @@ While the codebase supports the generic <code class="docutils literal notranslat
 </li>
 <li><p><strong>val_emb_dim</strong>: Features per head for value embedding. <strong>Required when <code class="docutils literal notranslate"><span class="pre">id_merge_mode=&quot;concat&quot;</span></code></strong>.</p></li>
 <li><p><strong>id_emb_dim</strong>: Features per head for ID embedding. <strong>Required when <code class="docutils literal notranslate"><span class="pre">id_merge_mode=&quot;concat&quot;</span></code></strong>. A good starting ratio for <code class="docutils literal notranslate"><span class="pre">val_emb_dim</span> <span class="pre">:</span> <span class="pre">id_emb_dim</span></code> is <strong>1:1</strong>.</p></li>
-<li><p><strong>guidance_embed</strong>: Whether to use guidance embeddings. Default: <code class="docutils literal notranslate"><span class="pre">False</span></code> (not currently implemented for SBI).</p></li>
-<li><p><strong>param_dtype</strong>: Data type for model parameters. Default: <code class="docutils literal notranslate"><span class="pre">jnp.bfloat16</span></code>. Use this to reduce memory usage. Switch to <code class="docutils literal notranslate"><span class="pre">jnp.float32</span></code> if you encounter numerical stability issues.</p></li>
+<li><p><strong>guidance_embed</strong>: Deprecated and has no effect on the model; setting <code class="docutils literal notranslate"><span class="pre">vec_in_dim</span></code> is enough. <code class="docutils literal notranslate"><span class="pre">True</span></code> gives a <code class="docutils literal notranslate"><span class="pre">DeprecationWarning</span></code>, or a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> if <code class="docutils literal notranslate"><span class="pre">vec_in_dim</span></code> is <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></li>
+<li><p><strong>param_dtype</strong>: Data type in which the parameters are stored. Default: <code class="docutils literal notranslate"><span class="pre">jnp.float32</span></code>; keep it for training. The compute data type is a separate parameter, <code class="docutils literal notranslate"><span class="pre">dtype</span></code> (default: <code class="docutils literal notranslate"><span class="pre">jnp.bfloat16</span></code>); set that one to <code class="docutils literal notranslate"><span class="pre">jnp.float32</span></code> if you encounter numerical stability issues.</p></li>
 </ul>
+<section id="global-conditioning-vector">
+<h3>Global Conditioning Vector<a class="headerlink" href="#global-conditioning-vector" title="Link to this heading">#</a></h3>
+<p>With <code class="docutils literal notranslate"><span class="pre">vec_in_dim</span></code> set, Flux1 takes a second, small conditioning input <code class="docutils literal notranslate"><span class="pre">cond_vec</span></code> of shape <code class="docutils literal notranslate"><span class="pre">(batch,</span> <span class="pre">vec_in_dim)</span></code>, meant for a few global scalars, such as the normalisation level of each map. It is embedded and added to the time embedding, so it is the same for every token and modulates every block. The call raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> if the vector is missing, has the wrong width, or is given to a model built with <code class="docutils literal notranslate"><span class="pre">vec_in_dim=None</span></code>. Standardise its entries, as you would the other inputs.</p>
+<p>The pipeline does not supply <code class="docutils literal notranslate"><span class="pre">cond_vec</span></code>. For training, wrap Flux1 in a small <code class="docutils literal notranslate"><span class="pre">nnx.Module</span></code> with the <a class="reference internal" href="../advanced/custom_models.html"><span class="doc std std-doc">conditional signature</span></a> that computes <code class="docutils literal notranslate"><span class="pre">cond_vec</span></code> from <code class="docutils literal notranslate"><span class="pre">cond</span></code> and calls Flux1 with it; pass the wrapped model to <code class="docutils literal notranslate"><span class="pre">ConditionalPipeline</span></code> (<code class="docutils literal notranslate"><span class="pre">Flux1FlowPipeline</span></code> and the other named pipelines build a bare Flux1). The wrapped model also derives the vector at sampling. A bare Flux1 with the vector layer, for example one trained with your own loop, takes the vector at sampling through <code class="docutils literal notranslate"><span class="pre">model_extras</span></code>:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">samples</span> <span class="o">=</span> <span class="n">pipeline</span><span class="o">.</span><span class="n">sample</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">x_o</span><span class="p">,</span> <span class="n">model_extras</span><span class="o">=</span><span class="p">{</span><span class="s2">"cond_vec"</span><span class="p">:</span> <span class="n">cond_vec</span><span class="p">})</span>  <span class="c1"># cond_vec: (1, vec_in_dim)</span>
+</pre></div>
+</div>
+<p>In <code class="docutils literal notranslate"><span class="pre">sample</span></code> and <code class="docutils literal notranslate"><span class="pre">log_prob</span></code> the vector has shape <code class="docutils literal notranslate"><span class="pre">(1,</span> <span class="pre">vec_in_dim)</span></code>, since they take one observation. <code class="docutils literal notranslate"><span class="pre">sample_batched</span></code> takes one row per observation, shape <code class="docutils literal notranslate"><span class="pre">(n_observations,</span> <span class="pre">vec_in_dim)</span></code>, and samples observation <code class="docutils literal notranslate"><span class="pre">i</span></code> with row <code class="docutils literal notranslate"><span class="pre">i</span></code>; a <code class="docutils literal notranslate"><span class="pre">(1,</span> <span class="pre">vec_in_dim)</span></code> vector is shared by all of them.</p>
+</section>
 <section id="notes-on-flux1">
 <h3>Notes on Flux1<a class="headerlink" href="#notes-on-flux1" title="Link to this heading">#</a></h3>
 <ul class="simple">
@@ -893,7 +902,6 @@ While the codebase supports the generic <code class="docutils literal notranslat
     <span class="n">rngs</span><span class="o">=...</span><span class="p">,</span>
     <span class="n">dim_joint</span><span class="o">=...</span><span class="p">,</span>
     <span class="n">id_embedding_strategy</span><span class="o">=...</span><span class="p">,</span>
-    <span class="n">guidance_embed</span><span class="o">=...</span><span class="p">,</span>
     <span class="n">param_dtype</span><span class="o">=...</span><span class="p">,</span>
 <span class="p">)</span>
 </pre></div>
@@ -901,7 +909,7 @@ While the codebase supports the generic <code class="docutils literal notranslat
 <p><strong>Parameter Explanations:</strong></p>
 <ul class="simple">
 <li><p><strong>in_channels</strong>: Number of input channels in the data (e.g., <code class="docutils literal notranslate"><span class="pre">1</span></code> for scalar/vector fields). This is distinct from the number of features or tokens.</p></li>
-<li><p><strong>vec_in_dim</strong>: Dimension of the vector input, typically used for timestep embeddings.</p></li>
+<li><p><strong>vec_in_dim</strong>: Width of the global conditioning vector <code class="docutils literal notranslate"><span class="pre">cond_vec</span></code>, or <code class="docutils literal notranslate"><span class="pre">None</span></code> for a model without one. See “Global Conditioning Vector” below.</p></li>
 <li><p><strong>mlp_ratio</strong>: The expansion ratio for the MLP layers within the transformer blocks (typically <code class="docutils literal notranslate"><span class="pre">4.0</span></code>).</p></li>
 <li><p><strong>num_heads</strong>: Number of attention heads. Ensure <code class="docutils literal notranslate"><span class="pre">in_channels</span></code> is divisible by this number.</p></li>
 <li><p><strong>depth_single_blocks</strong>: The total number of transformer layers. Since <code class="docutils literal notranslate"><span class="pre">Flux1Joint</span></code> relies entirely on Single Stream blocks to mix joint information, this defines the total depth of the network.</p></li>
@@ -912,9 +920,18 @@ While the codebase supports the generic <code class="docutils literal notranslat
 <li><p><strong>rngs</strong>: Random number generators for initialization (e.g., <code class="docutils literal notranslate"><span class="pre">nnx.Rngs(0)</span></code>).</p></li>
 <li><p><strong>dim_joint</strong>: The number of variables to be modeled jointly. This equates to the sequence length of the target tokens.</p></li>
 <li><p><strong>id_merge_mode</strong>: String specifying the embedding strategy (e.g., <code class="docutils literal notranslate"><span class="pre">&quot;sum&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;concat&quot;</span></code>). Default: <code class="docutils literal notranslate"><span class="pre">&quot;sum&quot;</span></code>.</p></li>
-<li><p><strong>guidance_embed</strong>: Whether to use guidance embeddings. Default: <code class="docutils literal notranslate"><span class="pre">False</span></code>.</p></li>
-<li><p><strong>param_dtype</strong>: Data type for model parameters. Default: <code class="docutils literal notranslate"><span class="pre">jnp.bfloat16</span></code>.</p></li>
+<li><p><strong>guidance_embed</strong>: Deprecated and has no effect on the model; setting <code class="docutils literal notranslate"><span class="pre">vec_in_dim</span></code> is enough. <code class="docutils literal notranslate"><span class="pre">True</span></code> gives a <code class="docutils literal notranslate"><span class="pre">DeprecationWarning</span></code>, or a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> if <code class="docutils literal notranslate"><span class="pre">vec_in_dim</span></code> is <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></li>
+<li><p><strong>param_dtype</strong>: Data type in which the parameters are stored. Default: <code class="docutils literal notranslate"><span class="pre">jnp.float32</span></code>; keep it for training. The compute data type is a separate parameter, <code class="docutils literal notranslate"><span class="pre">dtype</span></code> (default: <code class="docutils literal notranslate"><span class="pre">jnp.bfloat16</span></code>).</p></li>
 </ul>
+<section id="id1">
+<h3>Global Conditioning Vector<a class="headerlink" href="#id1" title="Link to this heading">#</a></h3>
+<p>With <code class="docutils literal notranslate"><span class="pre">vec_in_dim</span></code> set, Flux1Joint takes a second, small conditioning input <code class="docutils literal notranslate"><span class="pre">cond_vec</span></code> of shape <code class="docutils literal notranslate"><span class="pre">(batch,</span> <span class="pre">vec_in_dim)</span></code>, meant for a few global scalars, such as the normalisation level of each map. It is embedded and added to the time embedding, so it is the same for every token and modulates every block. The call raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> if the vector is missing, has the wrong width, or is given to a model built with <code class="docutils literal notranslate"><span class="pre">vec_in_dim=None</span></code>. Standardise its entries, as you would the other inputs.</p>
+<p>The pipeline does not supply <code class="docutils literal notranslate"><span class="pre">cond_vec</span></code>. For training, wrap Flux1Joint in a small <code class="docutils literal notranslate"><span class="pre">nnx.Module</span></code> with the <a class="reference internal" href="../advanced/custom_models.html"><span class="doc std std-doc">joint signature</span></a> that computes <code class="docutils literal notranslate"><span class="pre">cond_vec</span></code> from the conditioning tokens <code class="docutils literal notranslate"><span class="pre">obs[:,</span> <span class="pre">dim_obs:]</span></code> and calls Flux1Joint with it; pass the wrapped model to <code class="docutils literal notranslate"><span class="pre">JointPipeline</span></code> (<code class="docutils literal notranslate"><span class="pre">Flux1JointFlowPipeline</span></code> and the other named pipelines build a bare Flux1Joint). The wrapped model also derives the vector at sampling. Those tokens are noised in some training samples with the default <code class="docutils literal notranslate"><span class="pre">condition_mask_kind=&quot;structured&quot;</span></code>, so use <code class="docutils literal notranslate"><span class="pre">&quot;posterior&quot;</span></code> if the vector is computed from them. A bare Flux1Joint with the vector layer, for example one trained with your own loop, takes the vector at sampling through <code class="docutils literal notranslate"><span class="pre">model_extras</span></code>:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">samples</span> <span class="o">=</span> <span class="n">pipeline</span><span class="o">.</span><span class="n">sample</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">x_o</span><span class="p">,</span> <span class="n">model_extras</span><span class="o">=</span><span class="p">{</span><span class="s2">"cond_vec"</span><span class="p">:</span> <span class="n">cond_vec</span><span class="p">})</span>  <span class="c1"># cond_vec: (1, vec_in_dim)</span>
+</pre></div>
+</div>
+<p>In <code class="docutils literal notranslate"><span class="pre">sample</span></code> and <code class="docutils literal notranslate"><span class="pre">log_prob</span></code> the vector has shape <code class="docutils literal notranslate"><span class="pre">(1,</span> <span class="pre">vec_in_dim)</span></code>, since they take one observation. <code class="docutils literal notranslate"><span class="pre">sample_batched</span></code> takes one row per observation, shape <code class="docutils literal notranslate"><span class="pre">(n_observations,</span> <span class="pre">vec_in_dim)</span></code>, and samples observation <code class="docutils literal notranslate"><span class="pre">i</span></code> with row <code class="docutils literal notranslate"><span class="pre">i</span></code>; a <code class="docutils literal notranslate"><span class="pre">(1,</span> <span class="pre">vec_in_dim)</span></code> vector is shared by all of them.</p>
+</section>
 <section id="notes-on-flux1joint">
 <h3>Notes on Flux1Joint<a class="headerlink" href="#notes-on-flux1joint" title="Link to this heading">#</a></h3>
 <ul class="simple">
@@ -998,6 +1015,7 @@ While the codebase supports the generic <code class="docutils literal notranslat
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#flux1-model-parameters">Flux1 Model Parameters</a><ul class="nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#global-conditioning-vector">Global Conditioning Vector</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#notes-on-flux1">Notes on Flux1</a></li>
 </ul>
 </li>
@@ -1006,6 +1024,7 @@ While the codebase supports the generic <code class="docutils literal notranslat
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#flux1joint-model-parameters">Flux1Joint Model Parameters</a><ul class="nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#id1">Global Conditioning Vector</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#notes-on-flux1joint">Notes on Flux1Joint</a></li>
 </ul>
 </li>

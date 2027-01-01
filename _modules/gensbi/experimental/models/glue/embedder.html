@@ -763,6 +763,7 @@ window.runMermaid = runMermaid;</script>
 <span class="kn">from</span><span class="w"> </span><span class="nn">jax</span><span class="w"> </span><span class="kn">import</span> <span class="n">numpy</span> <span class="k">as</span> <span class="n">jnp</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">flax</span><span class="w"> </span><span class="kn">import</span> <span class="n">nnx</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">gensbi.models.core.cond_vec</span><span class="w"> </span><span class="kn">import</span> <span class="n">cond_vec_kwargs</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">gensbi.models.core.patching</span><span class="w"> </span><span class="kn">import</span> <span class="n">patchify_2d</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">gensbi.experimental.models.autoencoders</span><span class="w"> </span><span class="kn">import</span> <span class="n">AutoEncoder1D</span><span class="p">,</span> <span class="n">AutoEncoder2D</span>
@@ -805,6 +806,7 @@ window.runMermaid = runMermaid;</script>
         <span class="n">cond</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
         <span class="n">cond_ids</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
         <span class="n">conditioned</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">Array</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="n">cond_vec</span><span class="p">:</span> <span class="n">Array</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">guidance</span><span class="p">:</span> <span class="n">Array</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">encoder_key</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Array</span><span class="p">:</span>
@@ -826,8 +828,12 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">        conditioned : bool or Array, optional</span>
 <span class="sd">            Whether to apply conditioning (classifier-free guidance mask).</span>
 <span class="sd">            Defaults to ``True``.</span>
+<span class="sd">        cond_vec : Array or None, optional</span>
+<span class="sd">            Global conditioning vector, shape ``(batch, vec_in_dim)``, the same</span>
+<span class="sd">            for every token. Passed to the SBI model only if given.</span>
 <span class="sd">        guidance : Array or None, optional</span>
-<span class="sd">            Guidance scale for classifier-free guidance. ``None`` disables it.</span>
+<span class="sd">            Deprecated alias of `cond_vec`, passed to the SBI model under this</span>
+<span class="sd">            name and only if given.</span>
 <span class="sd">        encoder_key : jax.random.PRNGKey or None, optional</span>
 <span class="sd">            PRNG key forwarded to the VAE encoder for stochastic encoding.</span>
 <span class="sd">            Pass ``None`` for deterministic encoding.</span>
@@ -847,7 +853,7 @@ window.runMermaid = runMermaid;</script>
             <span class="n">cond</span><span class="o">=</span><span class="n">cond_latent</span><span class="p">,</span>
             <span class="n">cond_ids</span><span class="o">=</span><span class="n">cond_ids</span><span class="p">,</span>
             <span class="n">conditioned</span><span class="o">=</span><span class="n">conditioned</span><span class="p">,</span>
-            <span class="n">guidance</span><span class="o">=</span><span class="n">guidance</span><span class="p">,</span>
+            <span class="o">**</span><span class="n">cond_vec_kwargs</span><span class="p">(</span><span class="n">cond_vec</span><span class="p">,</span> <span class="n">guidance</span><span class="p">),</span>
         <span class="p">)</span></div>
 </div>
 
@@ -891,6 +897,7 @@ window.runMermaid = runMermaid;</script>
         <span class="n">cond</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
         <span class="n">cond_ids</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
         <span class="n">conditioned</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="n">Array</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="n">cond_vec</span><span class="p">:</span> <span class="n">Array</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">guidance</span><span class="p">:</span> <span class="n">Array</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">encoder_key</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Array</span><span class="p">:</span>
@@ -912,8 +919,12 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">        conditioned : bool or Array, optional</span>
 <span class="sd">            Whether to apply conditioning (classifier-free guidance mask).</span>
 <span class="sd">            Defaults to ``True``.</span>
+<span class="sd">        cond_vec : Array or None, optional</span>
+<span class="sd">            Global conditioning vector, shape ``(batch, vec_in_dim)``, the same</span>
+<span class="sd">            for every token. Passed to the SBI model only if given.</span>
 <span class="sd">        guidance : Array or None, optional</span>
-<span class="sd">            Guidance scale for classifier-free guidance. ``None`` disables it.</span>
+<span class="sd">            Deprecated alias of `cond_vec`, passed to the SBI model under this</span>
+<span class="sd">            name and only if given.</span>
 <span class="sd">        encoder_key : jax.random.PRNGKey or None, optional</span>
 <span class="sd">            PRNG key forwarded to the VAE encoder for stochastic encoding.</span>
 <span class="sd">            Pass ``None`` for deterministic encoding.</span>
@@ -932,7 +943,7 @@ window.runMermaid = runMermaid;</script>
             <span class="n">cond</span><span class="o">=</span><span class="n">cond_latent</span><span class="p">,</span>
             <span class="n">cond_ids</span><span class="o">=</span><span class="n">cond_ids</span><span class="p">,</span>
             <span class="n">conditioned</span><span class="o">=</span><span class="n">conditioned</span><span class="p">,</span>
-            <span class="n">guidance</span><span class="o">=</span><span class="n">guidance</span><span class="p">,</span>
+            <span class="o">**</span><span class="n">cond_vec_kwargs</span><span class="p">(</span><span class="n">cond_vec</span><span class="p">,</span> <span class="n">guidance</span><span class="p">),</span>
         <span class="p">)</span></div>
 </div>
 

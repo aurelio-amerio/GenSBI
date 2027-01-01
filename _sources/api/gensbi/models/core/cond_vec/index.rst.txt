@@ -1,0 +1,144 @@
+gensbi.models.core.cond_vec
+===========================
+
+.. py:module:: gensbi.models.core.cond_vec
+
+.. autoapi-nested-parse::
+
+   The global conditioning vector ``cond_vec``, shared by the models that take it.
+
+   ``cond_vec`` is a second, small conditioning input: a few global scalars of
+   shape ``(batch, vec_in_dim)``, the same for every token, embedded and added to
+   the time embedding. These helpers hold its validation and the deprecation of its
+   former names (``guidance``, ``guidance_embed``).
+
+   ..
+       !! processed by numpydoc !!
+
+
+Functions
+---------
+
+.. autoapisummary::
+
+   gensbi.models.core.cond_vec.check_guidance_embed
+   gensbi.models.core.cond_vec.cond_vec_kwargs
+   gensbi.models.core.cond_vec.resolve_cond_vec
+
+
+Module Contents
+---------------
+
+.. py:function:: check_guidance_embed(guidance_embed, vec_in_dim, model_name)
+
+   
+   Handle the deprecated ``guidance_embed`` switch of a params dataclass.
+
+   :param guidance_embed: The deprecated switch. ``vec_in_dim`` alone now enables the vector.
+   :type guidance_embed: bool
+   :param vec_in_dim: Width of the conditioning vector.
+   :type vec_in_dim: int or None
+   :param model_name: Name of the model, used in the messages.
+   :type model_name: str
+
+   :raises ValueError: If `guidance_embed` is set without `vec_in_dim`.
+
+   :Warns: **DeprecationWarning** -- If `guidance_embed` is set.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+.. py:function:: cond_vec_kwargs(cond_vec, guidance)
+
+   
+   Keyword arguments with which a wrapper forwards the conditioning vector.
+
+   A model is only passed what the caller gave, under the name it was given,
+   so that models naming only one of the two (or neither) keep working.
+
+   :param cond_vec: Conditioning vector.
+   :type cond_vec: Array or None
+   :param guidance: Deprecated alias of `cond_vec`.
+   :type guidance: Array or None
+
+   :returns: The entries that are not ``None``, under ``"cond_vec"`` and
+             ``"guidance"``.
+   :rtype: dict
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+
+.. py:function:: resolve_cond_vec(cond_vec, guidance, *, vec_in_dim, batch_size, model_name)
+
+   
+   Validate the conditioning vector given to a model.
+
+   :param cond_vec: Conditioning vector of shape ``(batch, vec_in_dim)``, with a batch of 1
+                    (the same vector for every row of ``obs``) or of `batch_size`. A 1D
+                    array of shape ``(vec_in_dim,)`` is read as a batch of one.
+   :type cond_vec: Array or None
+   :param guidance: Deprecated alias of `cond_vec`.
+   :type guidance: Array or None
+   :param vec_in_dim: Width of the vector the model was built for, ``None`` if the model
+                      takes no vector.
+   :type vec_in_dim: int or None
+   :param batch_size: Batch of the ``obs`` the vector is given with.
+   :type batch_size: int
+   :param model_name: Name of the model, used in the messages.
+   :type model_name: str
+
+   :returns: The vector as a float32 array of shape ``(batch, vec_in_dim)``, its
+             batch being 1 or `batch_size`, or ``None`` if the model takes no vector.
+   :rtype: Array or None
+
+   :raises ValueError: If both names are given, if the vector is missing or unexpected, if its
+       shape does not match `vec_in_dim`, or if its batch is neither 1 nor
+       `batch_size`.
+
+   :Warns: **DeprecationWarning** -- If `guidance` is used.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ..
+       !! processed by numpydoc !!
+

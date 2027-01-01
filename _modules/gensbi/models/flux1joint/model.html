@@ -781,6 +781,7 @@ window.runMermaid = runMermaid;</script>
     <span class="n">Identity</span><span class="p">,</span>
 <span class="p">)</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">gensbi.models.core.cond_vec</span><span class="w"> </span><span class="kn">import</span> <span class="n">check_guidance_embed</span><span class="p">,</span> <span class="n">resolve_cond_vec</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">gensbi.models.embedding</span><span class="w"> </span><span class="kn">import</span> <span class="n">FeatureEmbedder</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">gensbi.sharding</span><span class="w"> </span><span class="kn">import</span> <span class="n">axes</span>
 
@@ -811,7 +812,10 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">        in_channels : int</span>
 <span class="sd">            Number of channels/features per token.</span>
 <span class="sd">        vec_in_dim : Union[int, None]</span>
-<span class="sd">            Dimension of the vector input, if applicable.</span>
+<span class="sd">            Width of the global conditioning vector ``cond_vec``, or ``None``</span>
+<span class="sd">            for a model without one. The vector is a global condition, the same</span>
+<span class="sd">            for every token; it is embedded and added to the time embedding, so</span>
+<span class="sd">            it modulates every block.</span>
 <span class="sd">        mlp_ratio : float</span>
 <span class="sd">            Ratio for the MLP layers.</span>
 <span class="sd">        num_heads : int</span>
@@ -835,7 +839,8 @@ window.runMermaid = runMermaid;</script>
 <span class="sd">        id_embedding_strategy : str</span>
 <span class="sd">            Kind of ID embedding. Currently only "absolute" is supported for Flux1Joint.</span>
 <span class="sd">        guidance_embed : bool</span>
-<span class="sd">            Whether to use guidance embedding.</span>
+<span class="sd">            Deprecated, will be removed in a future release. Setting</span>
+<span class="sd">            `vec_in_dim` is enough to enable the conditioning vector.</span>
 <span class="sd">        param_dtype : DTypeLike</span>
 <span class="sd">            Data type for master-weight storage (parameters). Defaults to jnp.float32.</span>
 <span class="sd">        dtype : DTypeLike</span>
@@ -920,6 +925,8 @@ window.runMermaid = runMermaid;</script>
         <span class="k">assert</span> <span class="p">(</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">id_embedding_strategy</span> <span class="o">==</span> <span class="s2">"absolute"</span>
         <span class="p">),</span> <span class="sa">f</span><span class="s2">"Unknown id embedding strategy </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">id_embedding_strategy</span><span class="si">}</span><span class="s2">."</span>
+
+        <span class="n">check_guidance_embed</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">guidance_embed</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">vec_in_dim</span><span class="p">,</span> <span class="s2">"Flux1Joint"</span><span class="p">)</span>
 
         <span class="c1"># cond_emb_dim=0 is allowed: unconditional models never use the condition embedding.</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">id_merge_mode</span> <span class="o">==</span> <span class="s2">"concat"</span><span class="p">:</span>
@@ -1037,7 +1044,7 @@ window.runMermaid = runMermaid;</script>
                 <span class="n">dtype</span><span class="o">=</span><span class="n">params</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span>
                 <span class="n">param_dtype</span><span class="o">=</span><span class="n">params</span><span class="o">.</span><span class="n">param_dtype</span><span class="p">,</span>
             <span class="p">)</span>
-            <span class="k">if</span> <span class="n">params</span><span class="o">.</span><span class="n">guidance_embed</span>
+            <span class="k">if</span> <span class="n">params</span><span class="o">.</span><span class="n">vec_in_dim</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
             <span class="k">else</span> <span class="n">Identity</span><span class="p">()</span>
         <span class="p">)</span></div>
 
@@ -1097,9 +1104,41 @@ window.runMermaid = runMermaid;</script>
         <span class="n">obs</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
         <span class="n">node_ids</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
         <span class="n">condition_mask</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
-        <span class="n">guidance</span><span class="p">:</span> <span class="n">Array</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">cond_vec</span><span class="p">:</span> <span class="n">Array</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">edge_mask</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Array</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">guidance</span><span class="p">:</span> <span class="n">Array</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Array</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Evaluate the model.</span>
+
+<span class="sd">        Parameters</span>
+<span class="sd">        ----------</span>
+<span class="sd">        t : Array</span>
+<span class="sd">            Time, shape ``(batch,)`` or ``(batch, 1)``.</span>
+<span class="sd">        obs : Array</span>
+<span class="sd">            Joint sequence, shape ``(batch, dim_joint, in_channels)``.</span>
+<span class="sd">        node_ids : Array</span>
+<span class="sd">            Token ids of `obs`; a batch of 1 broadcasts.</span>
+<span class="sd">        condition_mask : Array</span>
+<span class="sd">            Boolean mask of the conditioned tokens, shape</span>
+<span class="sd">            ``(batch, dim_joint, 1)``; a batch of 1 broadcasts.</span>
+<span class="sd">        cond_vec : Array or None, optional</span>
+<span class="sd">            Global conditioning vector, shape ``(batch, vec_in_dim)``; a batch</span>
+<span class="sd">            of 1 broadcasts, otherwise it must equal the batch of `obs`. A 1-D</span>
+<span class="sd">            array ``(vec_in_dim,)`` is read as a batch of one. The vector is</span>
+<span class="sd">            the same for every token and is added to the time embedding.</span>
+<span class="sd">            Required if the model was built with `vec_in_dim`, not accepted</span>
+<span class="sd">            otherwise.</span>
+<span class="sd">        edge_mask : Array or None, optional</span>
+<span class="sd">            Unused.</span>
+<span class="sd">        guidance : Array or None, optional</span>
+<span class="sd">            Deprecated alias of `cond_vec`.</span>
+
+<span class="sd">        Returns</span>
+<span class="sd">        -------</span>
+<span class="sd">        Array</span>
+<span class="sd">            Float32 output of shape ``(batch, dim_joint, in_channels)``.</span>
+<span class="sd">        """</span>
         <span class="n">batch_size</span><span class="p">,</span> <span class="n">seq_len</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">obs</span><span class="o">.</span><span class="n">shape</span>
         <span class="n">obs</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">obs</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
         <span class="n">t</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
@@ -1136,12 +1175,15 @@ window.runMermaid = runMermaid;</script>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Unknown combining strategy: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">params</span><span class="o">.</span><span class="n">id_merge_mode</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
         <span class="n">vec</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">time_in</span><span class="p">(</span><span class="n">timestep_embedding</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="mi">256</span><span class="p">))</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">params</span><span class="o">.</span><span class="n">guidance_embed</span><span class="p">:</span>
-            <span class="k">if</span> <span class="n">guidance</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                    <span class="s2">"Didn't get guidance strength for guidance distilled model."</span>
-                <span class="p">)</span>
-            <span class="n">vec</span> <span class="o">=</span> <span class="n">vec</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">vector_in</span><span class="p">(</span><span class="n">guidance</span><span class="p">)</span>
+        <span class="n">cond_vec</span> <span class="o">=</span> <span class="n">resolve_cond_vec</span><span class="p">(</span>
+            <span class="n">cond_vec</span><span class="p">,</span>
+            <span class="n">guidance</span><span class="p">,</span>
+            <span class="n">vec_in_dim</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">params</span><span class="o">.</span><span class="n">vec_in_dim</span><span class="p">,</span>
+            <span class="n">batch_size</span><span class="o">=</span><span class="n">obs</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span>
+            <span class="n">model_name</span><span class="o">=</span><span class="s2">"Flux1Joint"</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">cond_vec</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">vec</span> <span class="o">=</span> <span class="n">vec</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">vector_in</span><span class="p">(</span><span class="n">cond_vec</span><span class="p">)</span>
 
         <span class="k">for</span> <span class="n">block</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">single_blocks</span><span class="o">.</span><span class="n">layers</span><span class="p">:</span>
             <span class="n">obs</span> <span class="o">=</span> <span class="n">block</span><span class="p">(</span><span class="n">obs</span><span class="p">,</span> <span class="n">vec</span><span class="o">=</span><span class="n">vec</span><span class="p">,</span> <span class="n">pe</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>

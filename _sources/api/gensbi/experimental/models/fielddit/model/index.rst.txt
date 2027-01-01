@@ -38,8 +38,13 @@ Module Contents
    Forward: ``(t, obs=field, cond) -> velocity field`` of the same shape. The
    conv encoder is modulated by time only (or by the full ``vec`` when
    ``cond_modulates_encoder=True``); the decoder and the MMDiT core are
-   modulated by ``vec = time (+ cond summary if flagged-C) (+ guidance)``. The
+   modulated by ``vec = time (+ cond summary if flagged-C) (+ cond_vec)``. The
    meeting-grid rope2d obs ids and absolute cond ids are built internally.
+
+   With ``guidance_embed=True`` the call also takes ``cond_vec``, a global
+   conditioning vector of shape ``(batch, vec_in_dim)``: a batch of 1 is
+   broadcast, otherwise it must equal the batch of ``obs``. ``guidance`` is its
+   deprecated alias.
 
 
 
@@ -58,7 +63,7 @@ Module Contents
    ..
        !! processed by numpydoc !!
 
-   .. py:method:: __call__(t, obs, cond, obs_ids=None, cond_ids=None, conditioned=True, guidance=None)
+   .. py:method:: __call__(t, obs, cond, obs_ids=None, cond_ids=None, conditioned=True, cond_vec=None, guidance=None)
 
 
    .. py:attribute:: cond_dim
@@ -88,9 +93,6 @@ Module Contents
    .. py:attribute:: field_shape
 
 
-   .. py:attribute:: guidance_embed
-
-
    .. py:attribute:: in_channels
 
 
@@ -113,6 +115,9 @@ Module Contents
 
 
    .. py:attribute:: use_cond_summary_in_vec
+
+
+   .. py:attribute:: vec_in_dim
 
 
 .. py:class:: FieldDiTParams

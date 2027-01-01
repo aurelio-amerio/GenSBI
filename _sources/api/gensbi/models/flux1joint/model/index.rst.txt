@@ -44,7 +44,51 @@ Module Contents
    ..
        !! processed by numpydoc !!
 
-   .. py:method:: __call__(t, obs, node_ids, condition_mask, guidance = None, edge_mask = None)
+   .. py:method:: __call__(t, obs, node_ids, condition_mask, cond_vec = None, edge_mask = None, guidance = None)
+
+      
+      Evaluate the model.
+
+      :param t: Time, shape ``(batch,)`` or ``(batch, 1)``.
+      :type t: Array
+      :param obs: Joint sequence, shape ``(batch, dim_joint, in_channels)``.
+      :type obs: Array
+      :param node_ids: Token ids of `obs`; a batch of 1 broadcasts.
+      :type node_ids: Array
+      :param condition_mask: Boolean mask of the conditioned tokens, shape
+                             ``(batch, dim_joint, 1)``; a batch of 1 broadcasts.
+      :type condition_mask: Array
+      :param cond_vec: Global conditioning vector, shape ``(batch, vec_in_dim)``; a batch
+                       of 1 broadcasts, otherwise it must equal the batch of `obs`. A 1-D
+                       array ``(vec_in_dim,)`` is read as a batch of one. The vector is
+                       the same for every token and is added to the time embedding.
+                       Required if the model was built with `vec_in_dim`, not accepted
+                       otherwise.
+      :type cond_vec: Array or None, optional
+      :param edge_mask: Unused.
+      :type edge_mask: Array or None, optional
+      :param guidance: Deprecated alias of `cond_vec`.
+      :type guidance: Array or None, optional
+
+      :returns: Float32 output of shape ``(batch, dim_joint, in_channels)``.
+      :rtype: Array
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      ..
+          !! processed by numpydoc !!
 
 
    .. py:attribute:: final_layer
@@ -98,7 +142,10 @@ Module Contents
 
    :param in_channels: Number of channels/features per token.
    :type in_channels: int
-   :param vec_in_dim: Dimension of the vector input, if applicable.
+   :param vec_in_dim: Width of the global conditioning vector ``cond_vec``, or ``None``
+                      for a model without one. The vector is a global condition, the same
+                      for every token; it is embedded and added to the time embedding, so
+                      it modulates every block.
    :type vec_in_dim: Union[int, None]
    :param mlp_ratio: Ratio for the MLP layers.
    :type mlp_ratio: float
@@ -122,7 +169,8 @@ Module Contents
    :type id_merge_mode: str
    :param id_embedding_strategy: Kind of ID embedding. Currently only "absolute" is supported for Flux1Joint.
    :type id_embedding_strategy: str
-   :param guidance_embed: Whether to use guidance embedding.
+   :param guidance_embed: Deprecated, will be removed in a future release. Setting
+                          `vec_in_dim` is enough to enable the conditioning vector.
    :type guidance_embed: bool
    :param param_dtype: Data type for master-weight storage (parameters). Defaults to jnp.float32.
    :type param_dtype: DTypeLike

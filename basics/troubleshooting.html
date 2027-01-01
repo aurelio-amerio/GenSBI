@@ -489,6 +489,7 @@
 </details></li>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../api/gensbi/models/index.html">gensbi.models</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l3 has-children"><a class="reference internal" href="../api/gensbi/models/core/index.html">gensbi.models.core</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l4"><a class="reference internal" href="../api/gensbi/models/core/cond_vec/index.html">gensbi.models.core.cond_vec</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../api/gensbi/models/core/patching/index.html">gensbi.models.core.patching</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../api/gensbi/models/core/stats/index.html">gensbi.models.core.stats</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../api/gensbi/models/core/tokenizers/index.html">gensbi.models.core.tokenizers</a></li>
@@ -761,10 +762,11 @@
 <ol class="arabic">
 <li><p><strong>Check data normalization</strong>: Extreme values can cause instability. Consider normalizing your data to a reasonable range (e.g., [-1, 1] or [0, 1]). Ideally, normalize both data and parameters to have zero mean and unit variance for best results.</p></li>
 <li><p><strong>Reduce learning rate</strong>: Try <code class="docutils literal notranslate"><span class="pre">max_lr=1e-4</span></code> or lower.</p></li>
-<li><p><strong>Use float32 precision</strong>: If using <code class="docutils literal notranslate"><span class="pre">bfloat16</span></code>, switch to <code class="docutils literal notranslate"><span class="pre">float32</span></code> in model parameters:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">params</span> <span class="o">=</span> <span class="n">Flux1Params</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">param_dtype</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+<li><p><strong>Use float32 precision</strong>: <code class="docutils literal notranslate"><span class="pre">Flux1</span></code>, <code class="docutils literal notranslate"><span class="pre">Flux1Joint</span></code> and <code class="docutils literal notranslate"><span class="pre">Simformer</span></code> compute in <code class="docutils literal notranslate"><span class="pre">bfloat16</span></code> by default. Switch the compute data type to <code class="docutils literal notranslate"><span class="pre">float32</span></code>:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">params</span> <span class="o">=</span> <span class="n">Flux1Params</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
 </pre></div>
 </div>
+<p>Keep <code class="docutils literal notranslate"><span class="pre">param_dtype</span></code>, the data type in which the parameters are stored, at its default <code class="docutils literal notranslate"><span class="pre">jnp.float32</span></code>.</p>
 </li>
 <li><p><strong>Gradient clipping</strong>: Although not in default config, you may need to add gradient clipping to your custom optimizer.</p></li>
 <li><p><strong>Check <code class="docutils literal notranslate"><span class="pre">theta</span></code> for RoPE</strong>: If using <code class="docutils literal notranslate"><span class="pre">rope1d</span></code> or <code class="docutils literal notranslate"><span class="pre">rope2d</span></code> embeddings and the model goes to NaN after a few epochs, the base frequency <code class="docutils literal notranslate"><span class="pre">theta</span></code> might be wrong.</p>
@@ -789,7 +791,7 @@
 </pre></div>
 </div>
 </li>
-<li><p><strong>Use bfloat16</strong>: Switch model parameters to <code class="docutils literal notranslate"><span class="pre">param_dtype=jnp.bfloat16</span></code> (default for Flux1).</p></li>
+<li><p><strong>Compute in bfloat16</strong>: Set <code class="docutils literal notranslate"><span class="pre">dtype=jnp.bfloat16</span></code> in the model parameters. This is already the default for <code class="docutils literal notranslate"><span class="pre">Flux1</span></code>, <code class="docutils literal notranslate"><span class="pre">Flux1Joint</span></code> and <code class="docutils literal notranslate"><span class="pre">Simformer</span></code>, so check that you have not changed it. Keep <code class="docutils literal notranslate"><span class="pre">param_dtype=jnp.float32</span></code> (the default) for training.</p></li>
 <li><p><strong>Reduce model size</strong>: Decrease <code class="docutils literal notranslate"><span class="pre">depth</span></code>, <code class="docutils literal notranslate"><span class="pre">depth_single_blocks</span></code>, or <code class="docutils literal notranslate"><span class="pre">num_heads</span></code>.</p></li>
 <li><p><strong>Use a smaller model</strong>: Consider using <code class="docutils literal notranslate"><span class="pre">Simformer</span></code> for low-dimensional problems instead of <code class="docutils literal notranslate"><span class="pre">Flux1</span></code>.</p></li>
 </ol>
